@@ -19,9 +19,3 @@
      - **定速無縫循環 WAV**（2 分鐘約 5 MB，開單曲循環無限跑）
      - **完整漸進課表 WAV**（含自動變速與換段提示音）
    - 匯出後可存進 iPhone「檔案」App 或直接用頁面內建 `<audio>` 播放器**鎖定螢幕播放**。
-
-## 發布到 GitHub Pages（獨立專案）
-1. 在 GitHub 建立新的 Public Repository，名稱取為 **`run-beat`**。
-2. 上傳本資料夾內全部 **7 個檔案**（`index.html`, `style.css`, `audio.js`, `app.js`, `manifest.webmanifest`, `icon.svg`, `README.md`）。
-3. 到 `Settings → Pages`，將 Branch 選為 `main`、資料夾 `/ (root)` 並儲存。
-4. 取得 `https://trwag14159265.github.io/run-beat/` 後，在 iPhone Safari 開啟並「加入主畫面」即可使用！
