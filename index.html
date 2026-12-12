@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="RunBeat" />
+  <meta name="theme-color" content="#070b18" />
+  <title>RunBeat — 170→180 步頻訓練電音機</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+  <link rel="stylesheet" href="./style.css?v=1" />
+</head>
+<body>
+  <div class="shell">
+    <!-- Header -->
+    <header class="top-bar">
+      <div class="brand">
+        <span class="brand-dot">🏃</span>
+        <div>
+          <h1>RunBeat</h1>
+          <div class="brand-sub">170 → 180 步頻進階訓練</div>
+        </div>
+      </div>
+      <button id="btnWakeLock" class="pill-btn" type="button" title="防止螢幕休眠">☀️ 防休眠</button>
+    </header>
+
+    <!-- Mode Tabs -->
+    <nav class="mode-tabs" role="tablist" aria-label="訓練模式">
+      <button class="tab-btn active" type="button" data-mode="steady" role="tab" aria-selected="true">🎯 定速步頻</button>
+      <button class="tab-btn" type="button" data-mode="workout" role="tab" aria-selected="false">📈 170→180 課表</button>
+    </nav>
+
+    <!-- Live Cadence Dial & Footstep Visualizer -->
+    <section class="hero-card">
+      <div class="foot-row">
+        <div id="footL" class="foot-pill">LEFT 左腳</div>
+        <div id="stageBadge" class="stage-badge">定速模式</div>
+        <div id="footR" class="foot-pill">RIGHT 右腳</div>
+      </div>
+
+      <div class="bpm-display">
+        <button id="btnBpmMinus" class="nudge-btn" type="button" aria-label="減少 1 BPM">−</button>
+        <div class="bpm-center">
+          <div id="bpmVal" class="bpm-num">172</div>
+          <div class="bpm-unit">BPM（步 / 分鐘）</div>
+        </div>
+        <button id="btnBpmPlus" class="nudge-btn" type="button" aria-label="增加 1 BPM">+</button>
+      </div>
+
+      <div id="bpmAdvice" class="bpm-advice">第 1～2 週目標：微幅提頻，維持原本配速、縮小步幅</div>
+
+      <!-- Live Workout Progress (shown in Workout Mode) -->
+      <div id="workoutLiveBox" class="workout-live hidden">
+        <div class="wl-top">
+          <span id="wlSegName">暖身階段</span>
+          <span id="wlTimer" class="wl-timer">00:00 / 20:00</span>
+        </div>
+        <div class="wl-track">
+          <div id="wlFill" class="wl-fill"></div>
+        </div>
+        <div id="wlNext" class="wl-next">下一段：173 BPM（3 分鐘）</div>
+      </div>
+
+      <!-- Primary Play / Stop Button -->
+      <div class="play-row">
+        <button id="btnPlay" class="play-btn" type="button">▶ 開始即時播放</button>
+      </div>
+    </section>
+
+    <!-- Steady Mode Panel: Slider & 170->180 Presets -->
+    <section id="steadyPanel" class="card">
+      <div class="card-head">
+        <h2>快速選擇步頻階梯</h2>
+        <span class="hint-txt">140 ～ 195 BPM</span>
+      </div>
+      <div id="bpmPresets" class="preset-grid">
+        <button class="preset-btn" type="button" data-bpm="170">170<small>起點</small></button>
+        <button class="preset-btn active" type="button" data-bpm="172">172<small>W1-2</small></button>
+        <button class="preset-btn" type="button" data-bpm="175">175<small>W3-4</small></button>
+        <button class="preset-btn" type="button" data-bpm="178">178<small>W5-6</small></button>
+        <button class="preset-btn" type="button" data-bpm="180">180<small>黃金</small></button>
+        <button class="preset-btn" type="button" data-bpm="185">185<small>衝刺</small></button>
+      </div>
+      <input id="bpmSlider" class="bpm-slider" type="range" min="140" max="195" step="1" value="172" aria-label="步頻滑桿" />
+    </section>
+
+    <!-- Workout Mode Panel: 4 Curated 170->180 Plans -->
+    <section id="workoutPanel" class="card hidden">
+      <div class="card-head">
+        <h2>170 → 180 漸進間歇課表</h2>
+        <span class="hint-txt">換段前自動 3-2-1 提示</span>
+      </div>
+      <div id="workoutList" class="workout-list"></div>
+    </section>
+
+    <!-- Music Style & Cadence Tick Controls -->
+    <section class="card">
+      <div class="card-head">
+        <h2>音樂曲風與節拍設定</h2>
+      </div>
+      <div id="styleGrid" class="style-grid">
+        <button class="style-btn active" type="button" data-style="synthwave">
+          <span class="st-ico">⚡</span>
+          <strong>霓虹電音</strong>
+          <small>熱血推進 Synthwave</small>
+        </button>
+        <button class="style-btn" type="button" data-style="house">
+          <span class="st-ico">☀️</span>
+          <strong>陽光節拍</strong>
+          <small>輕快律動 House</small>
+        </button>
+        <button class="style-btn" type="button" data-style="dnb">
+          <span class="st-ico">🔥</span>
+          <strong>疾速 DnB</strong>
+          <small>高能衝刺 Liquid</small>
+        </button>
+        <button class="style-btn" type="button" data-style="metronome">
+          <span class="st-ico">🥁</span>
+          <strong>純鼓節拍</strong>
+          <small>極簡專注步頻</small>
+        </button>
+      </div>
+
+      <label class="toggle-line">
+        <div>
+          <strong>🔔 步頻清晰導引音（Tick）</strong>
+          <small>每一步疊加清脆木魚／鼓邊，更容易對準左右腳</small>
+        </div>
+        <input id="chkGuideTick" type="checkbox" checked />
+      </label>
+    </section>
+
+    <!-- Offline WAV Generator & Lock-Screen Player -->
+    <section class="card export-card">
+      <div class="card-head">
+        <h2>💾 匯出 .WAV 音檔（iPhone 鎖屏必備）</h2>
+      </div>
+      <p class="export-desc">
+        iPhone 鎖定螢幕會暫停網頁即時合成；按下匯出可在幾秒內算出真實 <strong>.wav 音檔</strong>，支援鎖屏播放或存到「檔案」離線邊跑邊聽！
+      </p>
+
+      <div id="exportDurRow" class="dur-row">
+        <button class="dur-btn active" type="button" data-min="2">2 分鐘<small>無縫循環 ~5MB</small></button>
+        <button class="dur-btn" type="button" data-min="5">5 分鐘<small>~13MB</small></button>
+        <button class="dur-btn" type="button" data-min="10">10 分鐘<small>~26MB</small></button>
+        <button class="dur-btn" type="button" data-min="20">20 分鐘<small>~52MB</small></button>
+      </div>
+
+      <div id="exportWorkoutNote" class="export-note hidden">
+        將匯出完整課表音軌（含自動變速與 3-2-1 提示音），時間依所選課表長度而定。
+      </div>
+
+      <button id="btnExportWav" class="export-btn" type="button">⚡ 生成並下載 .WAV 音檔</button>
+      <div id="exportStatus" class="export-status hidden"></div>
+
+      <!-- Built-in Lock-Screen Friendly Audio Preview -->
+      <div id="wavPlayerWrap" class="wav-player hidden">
+        <div class="wav-player-head">
+          <span id="wavFileName" class="wav-name">runbeat.wav</span>
+          <a id="wavDownloadLink" class="wav-dl-link" href="#" download="runbeat.wav">⬇️ 再存一次</a>
+        </div>
+        <audio id="wavAudio" controls loop playsinline></audio>
+        <div class="wav-tip">💡 可直接按上方播放器並鎖定 iPhone 螢幕試聽（定速檔已自動開啟無縫循環）</div>
+      </div>
+    </section>
+
+    <footer class="foot-note">
+      <span>提頻口訣：維持原配速・縮小步幅・擺臂帶動雙腳</span>
+    </footer>
+  </div>
+
+  <script src="./audio.js?v=1"></script>
+  <script src="./app.js?v=1"></script>
+</body>
+</html>

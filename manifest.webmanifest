@@ -1,0 +1,18 @@
+{
+  "name": "RunBeat 170→180 步頻訓練器",
+  "short_name": "RunBeat",
+  "description": "專為跑者打造的 170→180 步頻進階訓練器與電音節拍產生器，支援間歇課表與高速匯出 WAV 鎖屏播放",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#070b18",
+  "theme_color": "#070b18",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
