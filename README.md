@@ -12,10 +12,23 @@
    - **第 5～6 週**：25 分鐘（172 → 178 穩定巡航）
    - **第 7 週+**：25 分鐘（174 → 180 黃金步頻主段）
    - 換段前自動播放 **3-2-1 倒數提示音＋升／降頻提示和弦**，不用低頭看手機。
-3. **4 種跑步曲風 ＋ 步頻導引音（Tick）**：
-   - ⚡ 霓虹電音（Synthwave）／ ☀️ 陽光節拍（House）／ 🔥 疾速 DnB ／ 🥁 純鼓節拍。
+3. **三種音樂來源 ＋ 步頻導引音（Tick）＋ 3:2 節律呼吸**：
+   - **🎹 內建合成（5 種 32 小節四段式曲風）**：⚡ 霓虹電音（Synthwave）／ ☀️ 陽光節拍（House）／ 🔥 疾速 DnB ／ 🎸 熱血搖滾（J-Rock）／ 🥁 純鼓節拍。
+   - **🎵 真實樂曲（內建 4 首 CC BY 4.0 原速 170–180 BPM 曲目）**：`Exhilarate` (170) / `Blown Away` (170) / `Boogie Party` (178) / `Captain Scurvy` (180)，即時對拍變速並同步匯出 `.WAV`。
+   - **📂 自訂 MP3 / M4A / WAV 匯入**：支援匯入自己的歌，自動偵測原曲 BPM（附 `÷2 / ×2 / ±1 / 點擊測速 Tap` 微調），即時鎖定 170→180 步頻並疊加 Tick 與 3:2 呼吸匯出鎖屏 `.WAV`。
+   - **🌬️ 3:2 節律呼吸（吸 3 步・呼 2 步）**：每 5 步交替左右腳起呼，附即時 5 格視覺節奏條與柔和氣流＋雙音提示（同步寫入 `.WAV` 音檔）。
 4. **💾 高速匯出 `.WAV` 音檔（iPhone 鎖屏必備）**：
-   - 採用 64 拍母帶無縫拼接與圓形尾音融合技術，幾秒內即可匯出：
-     - **定速無縫循環 WAV**（2 分鐘約 5 MB，開單曲循環無限跑）
+   - 採用 **256 拍（32 小節，約 90 秒四段式主歌→升溫→副歌高潮→橋段銜接）** 母帶無縫拼接，以及真實音檔極速線性重取樣技術，幾秒內即可匯出：
+     - **定速無縫循環 WAV**（1.5 分鐘完整循環約 4 MB，或完整真實樂曲一輪，開單曲循環無限跑）
      - **完整漸進課表 WAV**（含自動變速與換段提示音）
    - 匯出後可存進 iPhone「檔案」App 或直接用頁面內建 `<audio>` 播放器**鎖定螢幕播放**。
+
+## 發布到 GitHub Pages（獨立專案）
+1. 在 GitHub 建立新的 Public Repository，名稱取為 **`run-beat`**。
+2. 上傳本資料夾內全部檔案與 **`tracks/`** 資料夾（`index.html`, `style.css`, `audio.js`, `app.js`, `manifest.webmanifest`, `icon.svg`, `README.md`, `tracks/*.mp3`）。
+3. 到 `Settings → Pages`，將 Branch 選為 `main`、資料夾 `/ (root)` 並儲存。
+4. 取得 `https://trwag14159265.github.io/run-beat/` 後，在 iPhone Safari 開啟並「加入主畫面」即可使用！
+
+## 內建真實樂曲授權（CC BY 4.0）
+- **Exhilarate**, **Blown Away**, **Boogie Party**, **Captain Scurvy** — Kevin MacLeod ([incompetech.com](https://incompetech.com/))
+- Licensed under [Creative Commons: By Attribution 4.0 License](https://creativecommons.org/licenses/by/4.0/)

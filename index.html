@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./style.css?v=1" />
+  <link rel="stylesheet" href="./style.css?v=4" />
 </head>
 <body>
   <div class="shell">
@@ -52,6 +52,22 @@
       </div>
 
       <div id="bpmAdvice" class="bpm-advice">第 1～2 週目標：微幅提頻，維持原本配速、縮小步幅</div>
+
+      <!-- 3:2 Rhythmic Breathing Visualizer (shown when 3:2 Breath is enabled) -->
+      <div id="breathBox" class="breath-box hidden">
+        <div class="breath-top">
+          <span id="breathLabel" class="breath-label">🌬️ 3:2 節律呼吸（吸 3 步・呼 2 步）</span>
+          <span id="breathFootHint" class="breath-foot">左右腳交替呼氣</span>
+        </div>
+        <div id="breathDots" class="breath-dots">
+          <span class="b-dot in" data-b="0">吸 1</span>
+          <span class="b-dot in" data-b="1">吸 2</span>
+          <span class="b-dot in" data-b="2">吸 3</span>
+          <span class="b-sep">｜</span>
+          <span class="b-dot out" data-b="3">呼 1</span>
+          <span class="b-dot out" data-b="4">呼 2</span>
+        </div>
+      </div>
 
       <!-- Live Workout Progress (shown in Workout Mode) -->
       <div id="workoutLiveBox" class="workout-live hidden">
@@ -97,32 +113,96 @@
       <div id="workoutList" class="workout-list"></div>
     </section>
 
-    <!-- Music Style & Cadence Tick Controls -->
+    <!-- Music Source, Styles, Real CC Tracks, Custom MP3 & Cadence Controls -->
     <section class="card">
       <div class="card-head">
-        <h2>音樂曲風與節拍設定</h2>
+        <h2>音樂來源與節拍設定</h2>
+        <span id="rateHint" class="hint-txt">32 小節四段式</span>
       </div>
-      <div id="styleGrid" class="style-grid">
-        <button class="style-btn active" type="button" data-style="synthwave">
-          <span class="st-ico">⚡</span>
-          <strong>霓虹電音</strong>
-          <small>熱血推進 Synthwave</small>
-        </button>
-        <button class="style-btn" type="button" data-style="house">
-          <span class="st-ico">☀️</span>
-          <strong>陽光節拍</strong>
-          <small>輕快律動 House</small>
-        </button>
-        <button class="style-btn" type="button" data-style="dnb">
-          <span class="st-ico">🔥</span>
-          <strong>疾速 DnB</strong>
-          <small>高能衝刺 Liquid</small>
-        </button>
-        <button class="style-btn" type="button" data-style="metronome">
-          <span class="st-ico">🥁</span>
-          <strong>純鼓節拍</strong>
-          <small>極簡專注步頻</small>
-        </button>
+
+      <!-- 3-Way Music Source Switcher -->
+      <div id="sourceTabs" class="source-tabs" role="tablist" aria-label="音樂來源">
+        <button class="src-btn active" type="button" data-src="synth">🎹 內建合成</button>
+        <button class="src-btn" type="button" data-src="track">🎵 真實樂曲</button>
+        <button class="src-btn" type="button" data-src="custom">📂 自訂 MP3</button>
+      </div>
+
+      <!-- Panel A: Built-in Procedural Synth Styles -->
+      <div id="synthPanel">
+        <div id="styleGrid" class="style-grid">
+          <button class="style-btn active" type="button" data-style="synthwave">
+            <span class="st-ico">⚡</span>
+            <strong>霓虹電音</strong>
+            <small>熱血推進 Synthwave</small>
+          </button>
+          <button class="style-btn" type="button" data-style="house">
+            <span class="st-ico">☀️</span>
+            <strong>陽光節拍</strong>
+            <small>輕快律動 House</small>
+          </button>
+          <button class="style-btn" type="button" data-style="dnb">
+            <span class="st-ico">🔥</span>
+            <strong>疾速 DnB</strong>
+            <small>高能衝刺 Liquid</small>
+          </button>
+          <button class="style-btn" type="button" data-style="rock">
+            <span class="st-ico">🎸</span>
+            <strong>熱血搖滾</strong>
+            <small>J-Rock 激昂電吉他</small>
+          </button>
+          <button class="style-btn style-wide" type="button" data-style="metronome">
+            <span class="st-ico">🥁</span>
+            <div>
+              <strong>純鼓節拍</strong>
+              <small>極簡專注步頻與節律呼吸</small>
+            </div>
+          </button>
+        </div>
+      </div>
+
+      <!-- Panel B: Built-in Real Studio CC BY 4.0 Tracks -->
+      <div id="trackPanel" class="hidden">
+        <div id="trackGrid" class="track-list"></div>
+        <div id="trackLoadStatus" class="track-status hidden"></div>
+      </div>
+
+      <!-- Panel C: Custom User MP3 / M4A / WAV Upload -->
+      <div id="customPanel" class="custom-panel hidden">
+        <label class="file-drop" for="customFileInput">
+          <span class="fd-ico">📂</span>
+          <div>
+            <strong id="customFileLabel">點此選擇手機／電腦裡的 MP3 / M4A / WAV</strong>
+            <small id="customFileMeta">自動偵測原曲 BPM，並同步變速鎖定 170→180 步頻與匯出 WAV</small>
+          </div>
+          <input id="customFileInput" type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg,.aac" hidden />
+        </label>
+
+        <div id="customBpmBox" class="custom-bpm-box hidden">
+          <div class="cb-row">
+            <span class="cb-label">原曲基準 BPM</span>
+            <div class="cb-controls">
+              <button id="btnCustomHalf" class="mini-btn" type="button" title="原曲為雙倍拍">÷2</button>
+              <button id="btnCustomMinus" class="mini-btn" type="button">−</button>
+              <input id="customBpmInput" class="cb-num" type="number" min="60" max="240" value="172" aria-label="原曲 BPM" />
+              <button id="btnCustomPlus" class="mini-btn" type="button">+</button>
+              <button id="btnCustomDouble" class="mini-btn" type="button" title="原曲為半速拍">×2</button>
+            </div>
+          </div>
+          <div class="cb-row">
+            <button id="btnTapBpm" class="tap-btn" type="button">👆 跟著節奏點擊測速（Tap）</button>
+            <span id="customRatioInfo" class="cb-ratio">變速比 ×1.00</span>
+          </div>
+          <div id="customWarn" class="cb-warn hidden"></div>
+        </div>
+      </div>
+
+      <!-- Background Music Volume (shown for Real Tracks & Custom MP3) -->
+      <div id="musicVolRow" class="vol-row hidden">
+        <div class="vol-head">
+          <span>🔊 真實音樂音量（方便聽清 Tick 與呼吸）</span>
+          <strong id="musicVolVal">78%</strong>
+        </div>
+        <input id="musicVolSlider" class="bpm-slider" type="range" min="25" max="100" step="1" value="78" aria-label="背景音樂音量" />
       </div>
 
       <label class="toggle-line">
@@ -131,6 +211,14 @@
           <small>每一步疊加清脆木魚／鼓邊，更容易對準左右腳</small>
         </div>
         <input id="chkGuideTick" type="checkbox" checked />
+      </label>
+
+      <label class="toggle-line breath-toggle">
+        <div>
+          <strong>🌬️ 3:2 節律呼吸（吸 3 步・呼 2 步）</strong>
+          <small>每 5 步交替左右腳呼氣，穩定心率並分散單側落地衝擊（同步寫入 WAV）</small>
+        </div>
+        <input id="chkBreath32" type="checkbox" />
       </label>
     </section>
 
@@ -144,8 +232,8 @@
       </p>
 
       <div id="exportDurRow" class="dur-row">
-        <button class="dur-btn active" type="button" data-min="2">2 分鐘<small>無縫循環 ~5MB</small></button>
-        <button class="dur-btn" type="button" data-min="5">5 分鐘<small>~13MB</small></button>
+        <button class="dur-btn active" type="button" data-min="1.5">1.5 分鐘<small>32小節循環 ~4MB</small></button>
+        <button class="dur-btn" type="button" data-min="5">5 分鐘<small>~12MB</small></button>
         <button class="dur-btn" type="button" data-min="10">10 分鐘<small>~26MB</small></button>
         <button class="dur-btn" type="button" data-min="20">20 分鐘<small>~52MB</small></button>
       </div>
@@ -169,11 +257,14 @@
     </section>
 
     <footer class="foot-note">
-      <span>提頻口訣：維持原配速・縮小步幅・擺臂帶動雙腳</span>
+      <div>提頻口訣：維持原配速・縮小步幅・擺臂帶動雙腳</div>
+      <div class="cc-credit">
+        內建真實樂曲：Exhilarate, Blown Away, Boogie Party, Captain Scurvy — Kevin MacLeod (incompetech.com)｜<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>
+      </div>
     </footer>
   </div>
 
-  <script src="./audio.js?v=1"></script>
-  <script src="./app.js?v=1"></script>
+  <script src="./audio.js?v=4"></script>
+  <script src="./app.js?v=4"></script>
 </body>
 </html>

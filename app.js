@@ -97,7 +97,35 @@
   const workoutList = document.getElementById('workoutList');
 
   const styleGrid = document.getElementById('styleGrid');
+  const sourceTabs = document.getElementById('sourceTabs');
+  const synthPanel = document.getElementById('synthPanel');
+  const trackPanel = document.getElementById('trackPanel');
+  const trackGrid = document.getElementById('trackGrid');
+  const trackLoadStatus = document.getElementById('trackLoadStatus');
+  const customPanel = document.getElementById('customPanel');
+  const customFileInput = document.getElementById('customFileInput');
+  const customFileLabel = document.getElementById('customFileLabel');
+  const customFileMeta = document.getElementById('customFileMeta');
+  const customBpmBox = document.getElementById('customBpmBox');
+  const customBpmInput = document.getElementById('customBpmInput');
+  const btnCustomHalf = document.getElementById('btnCustomHalf');
+  const btnCustomMinus = document.getElementById('btnCustomMinus');
+  const btnCustomPlus = document.getElementById('btnCustomPlus');
+  const btnCustomDouble = document.getElementById('btnCustomDouble');
+  const btnTapBpm = document.getElementById('btnTapBpm');
+  const customRatioInfo = document.getElementById('customRatioInfo');
+  const customWarn = document.getElementById('customWarn');
+  const musicVolRow = document.getElementById('musicVolRow');
+  const musicVolSlider = document.getElementById('musicVolSlider');
+  const musicVolVal = document.getElementById('musicVolVal');
+  const rateHint = document.getElementById('rateHint');
+
   const chkGuideTick = document.getElementById('chkGuideTick');
+  const chkBreath32 = document.getElementById('chkBreath32');
+  const breathBox = document.getElementById('breathBox');
+  const breathLabel = document.getElementById('breathLabel');
+  const breathFootHint = document.getElementById('breathFootHint');
+  const breathDots = document.querySelectorAll('#breathDots .b-dot');
 
   const exportDurRow = document.getElementById('exportDurRow');
   const exportWorkoutNote = document.getElementById('exportWorkoutNote');
@@ -112,10 +140,22 @@
   const prefs = loadPrefs();
   let mode = prefs.mode || 'steady';          // 'steady' | 'workout'
   let bpm = prefs.bpm || 172;
+  const BUILTIN_TRACKS = window.RunBeatAudio.BUILTIN_TRACKS || [];
+  let audioSource = ['synth', 'track', 'custom'].includes(prefs.audioSource) ? prefs.audioSource : 'synth';
+  let selectedTrackId = prefs.selectedTrackId || (BUILTIN_TRACKS[0] ? BUILTIN_TRACKS[0].id : '');
+  let musicVol = typeof prefs.musicVol === 'number' ? Math.max(0.25, Math.min(1, prefs.musicVol)) : 0.78;
+
+  // Decoded audio state for built-in CC-BY tracks & custom user MP3/M4A
+  let activeTrackInfo = null;  // { buffer, durationSec, firstBeatSec, trimEndSec, origBpm, id, title }
+  let customTrackInfo = null;  // { buffer, durationSec, firstBeatSec, trimEndSec, origBpm, name }
+  let tapTimes = [];
+
   let style = prefs.style || 'synthwave';
   let guideTick = prefs.guideTick !== false;
+  let breath32 = prefs.breath32 === true;
   let workoutId = prefs.workoutId || WORKOUTS[0].id;
-  let exportMin = prefs.exportMin || 2;
+  const VALID_EXPORT_MINS = [1.5, 5, 10, 20];
+  let exportMin = VALID_EXPORT_MINS.includes(Number(prefs.exportMin)) ? Number(prefs.exportMin) : 1.5;
 
   let isPlaying = false;
   let wakeLock = null;
@@ -142,9 +182,106 @@
   function savePrefs() {
     try {
       localStorage.setItem(STORAGE_PREFS, JSON.stringify({
-        mode, bpm, style, guideTick, workoutId, exportMin
+        mode, bpm, style, guideTick, breath32, workoutId, exportMin,
+        audioSource, selectedTrackId, musicVol
       }));
     } catch (_) {}
+  }
+
+  function getSelectedBuiltinTrack() {
+    return BUILTIN_TRACKS.find((t) => t.id === selectedTrackId) || BUILTIN_TRACKS[0];
+  }
+
+  function getActiveAudioPayload() {
+    if (audioSource === 'track' && activeTrackInfo) {
+      return {
+        audioSource: 'track',
+        trackBuffer: activeTrackInfo.buffer,
+        trackOrigBpm: activeTrackInfo.origBpm,
+        trackStartSec: activeTrackInfo.firstBeatSec,
+        trackEndSec: activeTrackInfo.trimEndSec,
+        musicVol
+      };
+    }
+    if (audioSource === 'custom' && customTrackInfo) {
+      return {
+        audioSource: 'custom',
+        trackBuffer: customTrackInfo.buffer,
+        trackOrigBpm: customTrackInfo.origBpm,
+        trackStartSec: customTrackInfo.firstBeatSec,
+        trackEndSec: customTrackInfo.trimEndSec,
+        musicVol
+      };
+    }
+    return {
+      audioSource: 'synth',
+      trackBuffer: null,
+      trackOrigBpm: 170,
+      trackStartSec: 0,
+      trackEndSec: 0,
+      musicVol
+    };
+  }
+
+  async function ensureSelectedTrackLoaded() {
+    if (audioSource !== 'track') return true;
+    const tr = getSelectedBuiltinTrack();
+    if (!tr) return false;
+    if (activeTrackInfo && activeTrackInfo.id === tr.id) return true;
+
+    trackLoadStatus.classList.remove('hidden', 'err');
+    trackLoadStatus.textContent = `⏳ 正在載入「${tr.title}」真實音檔並校準首拍…`;
+    try {
+      const decoded = await window.RunBeatAudio.loadAudioFromUrl(tr.url);
+      activeTrackInfo = {
+        ...decoded,
+        id: tr.id,
+        title: tr.title,
+        origBpm: tr.origBpm
+      };
+      trackLoadStatus.textContent = `✅ 已就緒：${tr.title}（${formatMMSS(decoded.durationSec)}・原速 ${tr.origBpm} BPM）`;
+      if (isPlaying) {
+        engine.setParams(getActiveAudioPayload());
+      }
+      syncUI();
+      return true;
+    } catch (err) {
+      console.error(err);
+      trackLoadStatus.classList.add('err');
+      if (location.protocol === 'file:') {
+        trackLoadStatus.textContent = '⚠️ 瀏覽器安全限制禁止直接雙擊本機 index.html 載入內建 MP3；請透過 GitHub Pages 或本機伺服器開啟，或直接切到「📂 自訂 MP3」匯入音檔！';
+      } else {
+        trackLoadStatus.textContent = `❌ 無法載入 ${tr.title}（請確認 tracks 資料夾已一併上傳）。`;
+      }
+      return false;
+    }
+  }
+
+  function renderTrackList() {
+    if (!trackGrid) return;
+    trackGrid.innerHTML = '';
+    for (const tr of BUILTIN_TRACKS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'track-item' + (tr.id === selectedTrackId ? ' active' : '');
+      btn.innerHTML = `
+        <div class="track-left">
+          <span class="track-ico">${tr.icon}</span>
+          <div class="track-info">
+            <strong>${tr.title}・${tr.tag}</strong>
+            <small>${tr.desc}</small>
+          </div>
+        </div>
+        <span class="track-bpm-pill">${tr.origBpm} BPM</span>
+      `;
+      btn.addEventListener('click', async () => {
+        selectedTrackId = tr.id;
+        savePrefs();
+        syncUI();
+        await ensureSelectedTrackLoaded();
+      });
+      trackGrid.appendChild(btn);
+    }
   }
 
   function getSelectedWorkout() {
@@ -172,12 +309,45 @@
     return '🔥 高頻衝刺區間：適合短時間間歇跑或加速段！';
   }
 
-  // ---- Footstep Visual Pulse ----
+  // ---- Footstep & 3:2 Breathing Visual Pulse ----
   let footClearTimer = null;
+  function clearBreathDots() {
+    breathDots.forEach((d) => d.classList.remove('active'));
+    breathLabel.textContent = '🌬️ 3:2 節律呼吸（吸 3 步・呼 2 步）';
+    breathLabel.classList.remove('exhale');
+    breathFootHint.textContent = '左右腳交替呼氣';
+  }
+
   engine.onBeatVisual = (stepIdx) => {
     const isLeft = (stepIdx % 2) === 0;
     footL.classList.toggle('hit-l', isLeft);
     footR.classList.toggle('hit-r', !isLeft);
+    if (mode === 'steady') {
+      if (audioSource === 'synth' && window.RunBeatAudio.getSectionLabel) {
+        stageBadge.textContent = `▶ ${window.RunBeatAudio.getSectionLabel(stepIdx)}`;
+      } else if (audioSource === 'track') {
+        const tr = getSelectedBuiltinTrack();
+        stageBadge.textContent = tr ? `🎵 ${tr.title}` : '🎵 真實樂曲';
+      } else if (audioSource === 'custom') {
+        stageBadge.textContent = '📂 自訂音檔播放中';
+      }
+    }
+    if (breath32) {
+      const bStep = stepIdx % 5;
+      const isExhale = bStep >= 3;
+      breathDots.forEach((d) => {
+        d.classList.toggle('active', Number(d.dataset.b) === bStep);
+      });
+      breathLabel.textContent = isExhale
+        ? `💨 呼氣（${bStep - 2} / 2 步）`
+        : `🌬️ 吸氣（${bStep + 1} / 3 步）`;
+      breathLabel.classList.toggle('exhale', isExhale);
+      if (bStep === 3) {
+        breathFootHint.textContent = isLeft ? '本輪：左腳起呼' : '本輪：右腳起呼';
+      } else if (bStep === 0) {
+        breathFootHint.textContent = isLeft ? '左腳起吸' : '右腳起吸';
+      }
+    }
     if (footClearTimer) clearTimeout(footClearTimer);
     footClearTimer = setTimeout(() => {
       footL.classList.remove('hit-l');
@@ -272,7 +442,14 @@
     bpmSlider.value = String(bpm);
 
     if (mode === 'steady') {
-      stageBadge.textContent = isPlaying ? '▶ 播放中' : '定速模式';
+      if (!isPlaying) {
+        stageBadge.textContent = audioSource === 'synth' ? '定速模式' : (audioSource === 'track' ? '🎵 真實樂曲' : '📂 自訂音檔');
+      } else if (audioSource === 'track') {
+        const tr = getSelectedBuiltinTrack();
+        stageBadge.textContent = tr ? `🎵 ${tr.title}` : '🎵 真實樂曲';
+      } else if (audioSource === 'custom') {
+        stageBadge.textContent = '📂 自訂音檔播放中';
+      }
     } else {
       const seg = wkLastSegIdx >= 0 ? wk.segments[wkLastSegIdx] : wk.segments[0];
       stageBadge.textContent = isPlaying ? seg.name : wk.badge;
@@ -291,15 +468,53 @@
       b.classList.toggle('active', Number(b.dataset.bpm) === bpm);
     });
 
+    sourceTabs.querySelectorAll('.src-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.src === audioSource);
+    });
+    synthPanel.classList.toggle('hidden', audioSource !== 'synth');
+    trackPanel.classList.toggle('hidden', audioSource !== 'track');
+    customPanel.classList.toggle('hidden', audioSource !== 'custom');
+    musicVolRow.classList.toggle('hidden', audioSource === 'synth');
+    musicVolSlider.value = String(Math.round(musicVol * 100));
+    musicVolVal.textContent = `${Math.round(musicVol * 100)}%`;
+
+    if (audioSource === 'synth') {
+      rateHint.textContent = '32 小節四段式';
+    } else if (audioSource === 'track') {
+      const tr = getSelectedBuiltinTrack();
+      const ratio = tr ? (displayBpm / tr.origBpm).toFixed(2) : '1.00';
+      rateHint.textContent = tr ? `原速 ${tr.origBpm} → ×${ratio}` : 'CC BY 4.0';
+    } else {
+      if (customTrackInfo) {
+        const ratioVal = displayBpm / customTrackInfo.origBpm;
+        rateHint.textContent = `原速 ${customTrackInfo.origBpm} → ×${ratioVal.toFixed(2)}`;
+        customRatioInfo.textContent = `對拍變速 ×${ratioVal.toFixed(2)}（目標 ${displayBpm} BPM）`;
+        customBpmInput.value = String(customTrackInfo.origBpm);
+        if (ratioVal > 1.18 || ratioVal < 0.84) {
+          customWarn.classList.remove('hidden');
+          customWarn.textContent = `💡 變速幅度較大（×${ratioVal.toFixed(2)}），可試著點「×2 / ÷2」切換半速拍，或挑選原速接近 165–185（或 82–92）BPM 的歌曲最自然！`;
+        } else {
+          customWarn.classList.add('hidden');
+        }
+      } else {
+        rateHint.textContent = '支援 MP3 / M4A / WAV';
+      }
+    }
+
     styleGrid.querySelectorAll('.style-btn').forEach((b) => {
       b.classList.toggle('active', b.dataset.style === style);
     });
+
+    renderTrackList();
 
     exportDurRow.querySelectorAll('.dur-btn').forEach((b) => {
       b.classList.toggle('active', Number(b.dataset.min) === exportMin);
     });
 
     chkGuideTick.checked = guideTick;
+    chkBreath32.checked = breath32;
+    breathBox.classList.toggle('hidden', !breath32);
+    if (!isPlaying) clearBreathDots();
 
     btnPlay.textContent = isPlaying ? '⏹ 停止播放' : (mode === 'workout' ? '▶ 開始課表訓練' : '▶ 開始即時播放');
     btnPlay.classList.toggle('playing', isPlaying);
@@ -344,7 +559,7 @@
       const prevBpm = wkLastSegIdx >= 0 ? wk.segments[wkLastSegIdx].bpm : info.seg.bpm;
       wkLastSegIdx = info.idx;
       wkLastCountdownSec = -1;
-      engine.setParams({ bpm: info.seg.bpm, style, guideTick });
+      engine.setParams({ bpm: info.seg.bpm, style, guideTick, breath32 });
       if (info.idx > 0) {
         engine.playCue(info.seg.bpm >= prevBpm ? 'up' : 'down');
       }
@@ -372,15 +587,25 @@
     }
   }
 
-  function startPlayback() {
+  async function startPlayback() {
+    // Synchronously unlock Web Audio on iOS Safari before any async MP3 fetch/decode!
+    engine.unlock();
     // Pause any preview audio if playing
     if (!wavAudio.paused) wavAudio.pause();
+
+    if (audioSource === 'track') {
+      const ok = await ensureSelectedTrackLoaded();
+      if (!ok) return;
+    } else if (audioSource === 'custom' && !customTrackInfo) {
+      customFileMeta.textContent = '⚠️ 請先點上方區塊選擇一首 MP3 / M4A / WAV 音檔！';
+      return;
+    }
 
     isPlaying = true;
     const wk = getSelectedWorkout();
     const startBpm = mode === 'steady' ? bpm : wk.segments[0].bpm;
 
-    engine.setParams({ bpm: startBpm, style, guideTick });
+    engine.setParams({ bpm: startBpm, style, guideTick, breath32, ...getActiveAudioPayload() });
     engine.start();
 
     if (mode === 'workout') {
@@ -411,6 +636,7 @@
     wkLastSegIdx = -1;
     footL.classList.remove('hit-l');
     footR.classList.remove('hit-r');
+    clearBreathDots();
     syncUI();
   }
 
@@ -447,6 +673,94 @@
     btn.addEventListener('click', () => setBpm(Number(btn.dataset.bpm)));
   });
 
+  sourceTabs.querySelectorAll('.src-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const nextSrc = btn.dataset.src;
+      if (nextSrc === audioSource) return;
+      audioSource = nextSrc;
+      savePrefs();
+      syncUI();
+      if (audioSource === 'track') {
+        const ok = await ensureSelectedTrackLoaded();
+        if (!ok && isPlaying) stopPlayback();
+      } else if (audioSource === 'custom' && !customTrackInfo && isPlaying) {
+        stopPlayback();
+      } else if (isPlaying) {
+        engine.setParams(getActiveAudioPayload());
+      }
+    });
+  });
+
+  musicVolSlider.addEventListener('input', () => {
+    musicVol = Number(musicVolSlider.value) / 100;
+    musicVolVal.textContent = `${Math.round(musicVol * 100)}%`;
+    savePrefs();
+    engine.setParams({ musicVol });
+  });
+
+  // ---- Custom MP3 / M4A / WAV File Import & Auto-BPM ----
+  customFileInput.addEventListener('change', async (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    customFileLabel.textContent = `⏳ 正在解碼並偵測 BPM：${file.name}`;
+    customFileMeta.textContent = '請稍候 1–3 秒…';
+    try {
+      const info = await window.RunBeatAudio.loadAudioFromFile(file);
+      customTrackInfo = {
+        ...info,
+        origBpm: info.detectedBpm,
+        name: file.name
+      };
+      const foldText = info.folded ? `（半速原拍 ${info.rawBpm} → 雙步 ${info.detectedBpm} BPM）` : '';
+      customFileLabel.textContent = `🎵 ${file.name}`;
+      customFileMeta.textContent = `長度 ${formatMMSS(info.durationSec)}・自動偵測原速 ${info.detectedBpm} BPM${foldText}`;
+      customBpmBox.classList.remove('hidden');
+      if (isPlaying && audioSource === 'custom') {
+        engine.setParams(getActiveAudioPayload());
+      }
+      syncUI();
+    } catch (err) {
+      console.error(err);
+      customFileLabel.textContent = '❌ 無法解碼此音檔，請換一首 MP3 / M4A / WAV';
+      customFileMeta.textContent = '建議使用常見立體聲 MP3、M4A 或 WAV 格式';
+    }
+  });
+
+  function updateCustomOrigBpm(nextVal) {
+    if (!customTrackInfo) return;
+    customTrackInfo.origBpm = Math.max(60, Math.min(240, Math.round(nextVal)));
+    if (isPlaying && audioSource === 'custom') {
+      engine.setParams({ trackOrigBpm: customTrackInfo.origBpm });
+    }
+    syncUI();
+  }
+
+  btnCustomMinus.addEventListener('click', () => customTrackInfo && updateCustomOrigBpm(customTrackInfo.origBpm - 1));
+  btnCustomPlus.addEventListener('click', () => customTrackInfo && updateCustomOrigBpm(customTrackInfo.origBpm + 1));
+  btnCustomHalf.addEventListener('click', () => customTrackInfo && updateCustomOrigBpm(customTrackInfo.origBpm / 2));
+  btnCustomDouble.addEventListener('click', () => customTrackInfo && updateCustomOrigBpm(customTrackInfo.origBpm * 2));
+  customBpmInput.addEventListener('change', () => updateCustomOrigBpm(Number(customBpmInput.value)));
+
+  // Tap Tempo helper for Custom MP3
+  btnTapBpm.addEventListener('click', () => {
+    const now = performance.now();
+    if (tapTimes.length > 0 && now - tapTimes[tapTimes.length - 1] > 2200) {
+      tapTimes = [];
+    }
+    tapTimes.push(now);
+    if (tapTimes.length > 8) tapTimes.shift();
+    if (tapTimes.length >= 3) {
+      let sum = 0;
+      for (let i = 1; i < tapTimes.length; i++) sum += tapTimes[i] - tapTimes[i - 1];
+      const avgMs = sum / (tapTimes.length - 1);
+      const tapped = Math.round(60000 / avgMs);
+      updateCustomOrigBpm(tapped);
+      btnTapBpm.textContent = `👆 測得 ${tapped} BPM（繼續點更準）`;
+    } else {
+      btnTapBpm.textContent = `👆 繼續跟著節奏點 (${tapTimes.length}/3)…`;
+    }
+  });
+
   styleGrid.querySelectorAll('.style-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       style = btn.dataset.style;
@@ -462,6 +776,13 @@
     if (isPlaying) engine.setParams({ guideTick });
   });
 
+  chkBreath32.addEventListener('change', () => {
+    breath32 = chkBreath32.checked;
+    savePrefs();
+    if (isPlaying) engine.setParams({ breath32 });
+    syncUI();
+  });
+
   exportDurRow.querySelectorAll('.dur-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       exportMin = Number(btn.dataset.min);
@@ -472,6 +793,15 @@
 
   // ---- High-Speed Offline .WAV Export ----
   btnExportWav.addEventListener('click', async () => {
+    if (audioSource === 'track') {
+      const ok = await ensureSelectedTrackLoaded();
+      if (!ok) return;
+    } else if (audioSource === 'custom' && !customTrackInfo) {
+      exportStatus.classList.remove('hidden');
+      exportStatus.textContent = '⚠️ 請先在「📂 自訂 MP3」選擇一首音檔再匯出 WAV。';
+      return;
+    }
+
     btnExportWav.disabled = true;
     exportStatus.classList.remove('hidden');
     exportStatus.textContent = '⏳ 正在啟動高速離線合成…';
@@ -484,24 +814,36 @@
       let filename;
       let titleText;
 
+      const breathTag = breath32 ? '_3-2breath' : '';
+      const audioPayload = getActiveAudioPayload();
+      const sourceTag = audioSource === 'synth'
+        ? style
+        : (audioSource === 'track'
+          ? (getSelectedBuiltinTrack()?.id.replace('track_', '') || 'track')
+          : 'custom');
+
       if (mode === 'steady') {
-        filename = `RunBeat_${bpm}BPM_${style}_${exportMin}min.wav`;
-        titleText = `RunBeat ${bpm} BPM（無縫循環）`;
+        filename = `RunBeat_${bpm}BPM_${sourceTag}${breathTag}_${exportMin}min.wav`;
+        titleText = `RunBeat ${bpm} BPM${breath32 ? ' (3:2呼吸)' : ''}（無縫循環）`;
         result = await window.RunBeatAudio.exportSteadyWav({
           bpm,
           minutes: exportMin,
           style,
           guideTick,
+          breath32,
+          ...audioPayload,
           onProgress: (msg) => { exportStatus.textContent = `⏳ ${msg}`; }
         });
       } else {
         const wk = getSelectedWorkout();
-        filename = `RunBeat_${wk.id}_${style}.wav`;
-        titleText = `RunBeat ${wk.title}`;
+        filename = `RunBeat_${wk.id}_${sourceTag}${breathTag}.wav`;
+        titleText = `RunBeat ${wk.title}${breath32 ? ' (3:2呼吸)' : ''}`;
         result = await window.RunBeatAudio.exportWorkoutWav({
           segments: wk.segments,
           style,
           guideTick,
+          breath32,
+          ...audioPayload,
           onProgress: (msg) => { exportStatus.textContent = `⏳ ${msg}`; }
         });
       }
