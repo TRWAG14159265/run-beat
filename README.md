@@ -14,7 +14,10 @@
    - 換段前自動播放 **3-2-1 倒數提示音＋升／降頻提示和弦**，不用低頭看手機。
 3. **三種音樂來源 ＋ 步頻導引音（Tick）＋ 3:2 節律呼吸**：
    - **🎹 內建合成（5 種 32 小節四段式曲風）**：⚡ 霓虹電音（Synthwave）／ ☀️ 陽光節拍（House）／ 🔥 疾速 DnB ／ 🎸 熱血搖滾（J-Rock）／ 🥁 純鼓節拍。
-   - **🎵 真實樂曲（內建 4 首 CC BY 4.0 原速 170–180 BPM 曲目）**：`Exhilarate` (170) / `Blown Away` (170) / `Boogie Party` (178) / `Captain Scurvy` (180)，即時對拍變速並同步匯出 `.WAV`。
+   - **🎵 真實樂曲（內建 8 首合法授權真實錄音曲目）**：
+     - **電音／搖滾（CC BY 4.0）**：`Exhilarate` (170) / `Blown Away` (170) / `Boogie Party` (178) / `Captain Scurvy` (180)
+     - **疾速古典（公眾領域 / CC BY-SA）**：莫札特《費加洛婚禮序曲》、韋瓦第《四季・夏〈暴風雨急板〉》、莫札特《土耳其進行曲》、羅西尼《威廉泰爾序曲・終曲》
+     - 支援**對拍變速**或**原速原調（×1.00）**兩種模式，並同步匯出 `.WAV`。
    - **📂 自訂 MP3 / M4A / WAV 匯入**：支援匯入自己的歌，自動偵測原曲 BPM（附 `÷2 / ×2 / ±1 / 點擊測速 Tap` 微調），即時鎖定 170→180 步頻並疊加 Tick 與 3:2 呼吸匯出鎖屏 `.WAV`。
    - **🌬️ 3:2 節律呼吸（吸 3 步・呼 2 步）**：每 5 步交替左右腳起呼，附即時 5 格視覺節奏條與柔和氣流＋雙音提示（同步寫入 `.WAV` 音檔）。
 4. **💾 高速匯出 `.WAV` 音檔（iPhone 鎖屏必備）**：
@@ -29,6 +32,9 @@
 3. 到 `Settings → Pages`，將 Branch 選為 `main`、資料夾 `/ (root)` 並儲存。
 4. 取得 `https://trwag14159265.github.io/run-beat/` 後，在 iPhone Safari 開啟並「加入主畫面」即可使用！
 
-## 內建真實樂曲授權（CC BY 4.0）
-- **Exhilarate**, **Blown Away**, **Boogie Party**, **Captain Scurvy** — Kevin MacLeod ([incompetech.com](https://incompetech.com/))
-- Licensed under [Creative Commons: By Attribution 4.0 License](https://creativecommons.org/licenses/by/4.0/)
+## 內建真實樂曲授權標示
+- **Exhilarate**, **Blown Away**, **Boogie Party**, **Captain Scurvy** — Kevin MacLeod ([incompetech.com](https://incompetech.com/))｜[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- **莫札特《費加洛婚禮序曲》** — Czech National Symphony Orchestra ([Musopen](https://musopen.org/) / Internet Archive)｜Public Domain (PDM 1.0)
+- **韋瓦第《四季・夏》急板** — John Harrison & Wichita State University Chamber Players (Internet Archive)｜[CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)
+- **莫札特《土耳其進行曲》** — Public Domain Piano Recording (Internet Archive)｜Public Domain (PDM 1.0)
+- **羅西尼《威廉泰爾序曲》終曲** — U.S. Marine Band (2000, Wikimedia Commons)｜Public Domain (U.S. Federal Government Work)

@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./style.css?v=4" />
+  <link rel="stylesheet" href="./style.css?v=5" />
 </head>
 <body>
   <div class="shell">
@@ -196,13 +196,17 @@
         </div>
       </div>
 
-      <!-- Background Music Volume (shown for Real Tracks & Custom MP3) -->
+      <!-- Background Music Volume & Pitch Lock (shown for Real Tracks & Custom MP3) -->
       <div id="musicVolRow" class="vol-row hidden">
         <div class="vol-head">
           <span>🔊 真實音樂音量（方便聽清 Tick 與呼吸）</span>
           <strong id="musicVolVal">78%</strong>
         </div>
         <input id="musicVolSlider" class="bpm-slider" type="range" min="25" max="100" step="1" value="78" aria-label="背景音樂音量" />
+        <label class="mini-check">
+          <input id="chkKeepOrigSpeed" type="checkbox" />
+          <span>🎻 保持原速原調（×1.00 不變調，僅由 Tick／呼吸鎖定目標步頻）</span>
+        </label>
       </div>
 
       <label class="toggle-line">
@@ -259,12 +263,13 @@
     <footer class="foot-note">
       <div>提頻口訣：維持原配速・縮小步幅・擺臂帶動雙腳</div>
       <div class="cc-credit">
-        內建真實樂曲：Exhilarate, Blown Away, Boogie Party, Captain Scurvy — Kevin MacLeod (incompetech.com)｜<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>
+        電音／搖滾：Exhilarate, Blown Away, Boogie Party, Captain Scurvy — Kevin MacLeod (incompetech.com)｜<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a><br />
+        疾速古典：費加洛婚禮 (Czech NSO / Musopen, PD)・四季夏急板 (John Harrison / Wichita State Univ., <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener">CC BY-SA 3.0</a>)・土耳其進行曲 (PD)・威廉泰爾終曲 (U.S. Marine Band, PD)
       </div>
     </footer>
   </div>
 
-  <script src="./audio.js?v=4"></script>
-  <script src="./app.js?v=4"></script>
+  <script src="./audio.js?v=5"></script>
+  <script src="./app.js?v=5"></script>
 </body>
 </html>

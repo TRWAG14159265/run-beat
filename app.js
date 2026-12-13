@@ -118,6 +118,7 @@
   const musicVolRow = document.getElementById('musicVolRow');
   const musicVolSlider = document.getElementById('musicVolSlider');
   const musicVolVal = document.getElementById('musicVolVal');
+  const chkKeepOrigSpeed = document.getElementById('chkKeepOrigSpeed');
   const rateHint = document.getElementById('rateHint');
 
   const chkGuideTick = document.getElementById('chkGuideTick');
@@ -144,6 +145,7 @@
   let audioSource = ['synth', 'track', 'custom'].includes(prefs.audioSource) ? prefs.audioSource : 'synth';
   let selectedTrackId = prefs.selectedTrackId || (BUILTIN_TRACKS[0] ? BUILTIN_TRACKS[0].id : '');
   let musicVol = typeof prefs.musicVol === 'number' ? Math.max(0.25, Math.min(1, prefs.musicVol)) : 0.78;
+  let keepOrigSpeed = prefs.keepOrigSpeed === true;
 
   // Decoded audio state for built-in CC-BY tracks & custom user MP3/M4A
   let activeTrackInfo = null;  // { buffer, durationSec, firstBeatSec, trimEndSec, origBpm, id, title }
@@ -183,7 +185,7 @@
     try {
       localStorage.setItem(STORAGE_PREFS, JSON.stringify({
         mode, bpm, style, guideTick, breath32, workoutId, exportMin,
-        audioSource, selectedTrackId, musicVol
+        audioSource, selectedTrackId, musicVol, keepOrigSpeed
       }));
     } catch (_) {}
   }
@@ -200,6 +202,7 @@
         trackOrigBpm: activeTrackInfo.origBpm,
         trackStartSec: activeTrackInfo.firstBeatSec,
         trackEndSec: activeTrackInfo.trimEndSec,
+        keepOrigSpeed,
         musicVol
       };
     }
@@ -210,6 +213,7 @@
         trackOrigBpm: customTrackInfo.origBpm,
         trackStartSec: customTrackInfo.firstBeatSec,
         trackEndSec: customTrackInfo.trimEndSec,
+        keepOrigSpeed,
         musicVol
       };
     }
@@ -219,6 +223,7 @@
       trackOrigBpm: 170,
       trackStartSec: 0,
       trackEndSec: 0,
+      keepOrigSpeed: false,
       musicVol
     };
   }
@@ -260,27 +265,41 @@
   function renderTrackList() {
     if (!trackGrid) return;
     trackGrid.innerHTML = '';
-    for (const tr of BUILTIN_TRACKS) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'track-item' + (tr.id === selectedTrackId ? ' active' : '');
-      btn.innerHTML = `
-        <div class="track-left">
-          <span class="track-ico">${tr.icon}</span>
-          <div class="track-info">
-            <strong>${tr.title}・${tr.tag}</strong>
-            <small>${tr.desc}</small>
+    const groups = [
+      { key: 'modern', label: '🔥 電音／搖滾（CC BY 4.0・精準定拍）' },
+      { key: 'classical', label: '🎻 疾速古典（公眾領域 / CC BY-SA・真實演奏）' }
+    ];
+    for (const grp of groups) {
+      const items = BUILTIN_TRACKS.filter((t) => (t.category || 'modern') === grp.key);
+      if (!items.length) continue;
+      const head = document.createElement('div');
+      head.className = 'track-group-title';
+      head.textContent = grp.label;
+      trackGrid.appendChild(head);
+
+      for (const tr of items) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'track-item' + (tr.id === selectedTrackId ? ' active' : '');
+        const pillText = tr.category === 'classical' ? tr.tag : `${tr.origBpm} BPM`;
+        btn.innerHTML = `
+          <div class="track-left">
+            <span class="track-ico">${tr.icon}</span>
+            <div class="track-info">
+              <strong>${tr.title}${tr.category === 'classical' ? '' : '・' + tr.tag}</strong>
+              <small>${tr.desc}</small>
+            </div>
           </div>
-        </div>
-        <span class="track-bpm-pill">${tr.origBpm} BPM</span>
-      `;
-      btn.addEventListener('click', async () => {
-        selectedTrackId = tr.id;
-        savePrefs();
-        syncUI();
-        await ensureSelectedTrackLoaded();
-      });
-      trackGrid.appendChild(btn);
+          <span class="track-bpm-pill">${pillText}</span>
+        `;
+        btn.addEventListener('click', async () => {
+          selectedTrackId = tr.id;
+          savePrefs();
+          syncUI();
+          await ensureSelectedTrackLoaded();
+        });
+        trackGrid.appendChild(btn);
+      }
     }
   }
 
@@ -477,22 +496,29 @@
     musicVolRow.classList.toggle('hidden', audioSource === 'synth');
     musicVolSlider.value = String(Math.round(musicVol * 100));
     musicVolVal.textContent = `${Math.round(musicVol * 100)}%`;
+    chkKeepOrigSpeed.checked = keepOrigSpeed;
 
     if (audioSource === 'synth') {
       rateHint.textContent = '32 小節四段式';
     } else if (audioSource === 'track') {
       const tr = getSelectedBuiltinTrack();
-      const ratio = tr ? (displayBpm / tr.origBpm).toFixed(2) : '1.00';
-      rateHint.textContent = tr ? `原速 ${tr.origBpm} → ×${ratio}` : 'CC BY 4.0';
+      if (keepOrigSpeed) {
+        rateHint.textContent = '原速原調 ×1.00';
+      } else {
+        const ratio = tr ? (displayBpm / tr.origBpm).toFixed(2) : '1.00';
+        rateHint.textContent = tr ? `對拍變速 ×${ratio}` : '真實樂曲';
+      }
     } else {
       if (customTrackInfo) {
-        const ratioVal = displayBpm / customTrackInfo.origBpm;
-        rateHint.textContent = `原速 ${customTrackInfo.origBpm} → ×${ratioVal.toFixed(2)}`;
-        customRatioInfo.textContent = `對拍變速 ×${ratioVal.toFixed(2)}（目標 ${displayBpm} BPM）`;
+        const ratioVal = keepOrigSpeed ? 1.0 : (displayBpm / customTrackInfo.origBpm);
+        rateHint.textContent = keepOrigSpeed ? '原速原調 ×1.00' : `原速 ${customTrackInfo.origBpm} → ×${ratioVal.toFixed(2)}`;
+        customRatioInfo.textContent = keepOrigSpeed
+          ? '原速原調 ×1.00（Tick/呼吸鎖定目標步頻）'
+          : `對拍變速 ×${ratioVal.toFixed(2)}（目標 ${displayBpm} BPM）`;
         customBpmInput.value = String(customTrackInfo.origBpm);
-        if (ratioVal > 1.18 || ratioVal < 0.84) {
+        if (!keepOrigSpeed && (ratioVal > 1.18 || ratioVal < 0.84)) {
           customWarn.classList.remove('hidden');
-          customWarn.textContent = `💡 變速幅度較大（×${ratioVal.toFixed(2)}），可試著點「×2 / ÷2」切換半速拍，或挑選原速接近 165–185（或 82–92）BPM 的歌曲最自然！`;
+          customWarn.textContent = `💡 變速幅度較大（×${ratioVal.toFixed(2)}），可試著點「×2 / ÷2」切換半速拍，或勾選下方「保持原速原調」！`;
         } else {
           customWarn.classList.add('hidden');
         }
@@ -696,6 +722,13 @@
     musicVolVal.textContent = `${Math.round(musicVol * 100)}%`;
     savePrefs();
     engine.setParams({ musicVol });
+  });
+
+  chkKeepOrigSpeed.addEventListener('change', () => {
+    keepOrigSpeed = chkKeepOrigSpeed.checked;
+    savePrefs();
+    engine.setParams({ keepOrigSpeed });
+    syncUI();
   });
 
   // ---- Custom MP3 / M4A / WAV File Import & Auto-BPM ----

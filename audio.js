@@ -21,10 +21,12 @@
   // Section 2 (Bars 16-23): Chorus / Drop (Euphoric new progression + soaring 8-bar lead melody)
   // Section 3 (Bars 24-31): Bridge / Breather -> Riser (Airy breakdown with steady pulse -> riser back to Bar 0)
 
-  // ---- Curated Built-in CC BY 4.0 Real Running Tracks (Kevin MacLeod, incompetech.com) ----
+  // ---- Curated Built-in Real Running Tracks (Modern CC BY 4.0 + Classical PD / CC BY-SA 3.0) ----
   const BUILTIN_TRACKS = [
+    // Group 1: Modern Rock & Electronic (Kevin MacLeod, incompetech.com, CC BY 4.0)
     {
       id: 'track_exhilarate',
+      category: 'modern',
       title: 'Exhilarate',
       icon: '🎸',
       tag: '熱血搖滾',
@@ -37,6 +39,7 @@
     },
     {
       id: 'track_blown_away',
+      category: 'modern',
       title: 'Blown Away',
       icon: '⚡',
       tag: '龐克電音',
@@ -49,6 +52,7 @@
     },
     {
       id: 'track_boogie_party',
+      category: 'modern',
       title: 'Boogie Party',
       icon: '🎹',
       tag: '搖滾藍調',
@@ -61,6 +65,7 @@
     },
     {
       id: 'track_captain_scurvy',
+      category: 'modern',
       title: 'Captain Scurvy',
       icon: '🚀',
       tag: '躍動電音',
@@ -70,6 +75,59 @@
       artist: 'Kevin MacLeod',
       license: 'CC BY 4.0',
       source: 'incompetech.com'
+    },
+    // Group 2: Fast Classical Masterpieces (Public Domain / CC BY-SA 3.0)
+    {
+      id: 'track_figaro',
+      category: 'classical',
+      title: '費加洛婚禮序曲',
+      icon: '🎭',
+      tag: '莫札特',
+      desc: '捷克國家交響樂團・輕盈飛快奔跑感（4:01・PD）',
+      url: './tracks/figaro-overture.mp3',
+      origBpm: 166,
+      artist: 'Czech National Symphony Orchestra (Musopen)',
+      license: 'Public Domain',
+      source: 'musopen.org / archive.org'
+    },
+    {
+      id: 'track_vivaldi_summer',
+      category: 'classical',
+      title: '四季・夏〈暴風雨急板〉',
+      icon: '⛈️',
+      tag: '韋瓦第',
+      desc: '弦樂極速風暴・抗逆風推進神曲（2:39・CC BY-SA）',
+      url: './tracks/vivaldi-summer-presto.mp3',
+      origBpm: 170,
+      artist: 'John Harrison & Wichita State Univ. Chamber Players',
+      license: 'CC BY-SA 3.0',
+      source: 'archive.org'
+    },
+    {
+      id: 'track_turkish_march',
+      category: 'classical',
+      title: '土耳其進行曲',
+      icon: '🎼',
+      tag: '莫札特',
+      desc: '清脆疾速鋼琴進行曲・拍點俐落（2:47・PD）',
+      url: './tracks/turkish-march.mp3',
+      origBpm: 168,
+      artist: 'Public Domain Piano Recording',
+      license: 'Public Domain',
+      source: 'archive.org'
+    },
+    {
+      id: 'track_william_tell',
+      category: 'classical',
+      title: '威廉泰爾序曲・終曲',
+      icon: '🎺',
+      tag: '羅西尼',
+      desc: '美國海軍陸戰隊軍樂隊・號角＋萬馬奔騰（3:31・PD）',
+      url: './tracks/william-tell-finale.mp3',
+      origBpm: 164,
+      artist: 'U.S. Marine Band (2000)',
+      license: 'Public Domain (US Gov)',
+      source: 'commons.wikimedia.org'
     }
   ];
 
@@ -1134,6 +1192,7 @@
       this.trackOrigBpm = 170;
       this.trackStartSec = 0;
       this.trackEndSec = 0;
+      this.keepOrigSpeed = false;
       this.musicVol = 0.78;
       this.trackNode = null;
 
@@ -1181,6 +1240,7 @@
     }
 
     getTrackPlaybackRate() {
+      if (this.keepOrigSpeed) return 1.0;
       const orig = Math.max(60, this.trackOrigBpm || 170);
       return Math.max(0.65, Math.min(1.45, this.bpm / orig));
     }
@@ -1214,7 +1274,7 @@
 
     setParams({
       bpm, style, guideTick, breath32,
-      audioSource, trackBuffer, trackOrigBpm, trackStartSec, trackEndSec, musicVol
+      audioSource, trackBuffer, trackOrigBpm, trackStartSec, trackEndSec, keepOrigSpeed, musicVol
     }) {
       const prevSource = this.audioSource;
       const prevBuffer = this.trackBuffer;
@@ -1231,6 +1291,10 @@
       if (trackBuffer !== undefined) this.trackBuffer = trackBuffer;
       if (typeof trackOrigBpm === 'number') {
         this.trackOrigBpm = Math.max(60, Math.min(240, trackOrigBpm));
+        rateDirty = true;
+      }
+      if (typeof keepOrigSpeed === 'boolean') {
+        this.keepOrigSpeed = keepOrigSpeed;
         rateDirty = true;
       }
       if (typeof trackStartSec === 'number') this.trackStartSec = trackStartSec;
@@ -1505,7 +1569,7 @@
   // Export Steady BPM Seamless Loop WAV (supports both Synth AND Real Audio Tracks / Custom MP3)
   async function exportSteadyWav({
     bpm, minutes, style, guideTick, breath32 = false,
-    audioSource = 'synth', trackBuffer = null, trackOrigBpm = 170, trackStartSec = 0, trackEndSec = 0, musicVol = 0.78,
+    audioSource = 'synth', trackBuffer = null, trackOrigBpm = 170, trackStartSec = 0, trackEndSec = 0, keepOrigSpeed = false, musicVol = 0.78,
     onProgress
   }) {
     const sampleRate = 22050;
@@ -1515,14 +1579,15 @@
       const monoSrc = getMonoSamples(trackBuffer);
       const sStart = Math.max(0, trackStartSec || 0);
       const sEnd = Math.max(sStart + 1, trackEndSec || trackBuffer.duration);
-      const rate = Math.max(0.65, Math.min(1.45, bpm / Math.max(60, trackOrigBpm)));
+      const effOrigBpm = keepOrigSpeed ? bpm : trackOrigBpm;
+      const rate = keepOrigSpeed ? 1.0 : Math.max(0.65, Math.min(1.45, bpm / Math.max(60, trackOrigBpm)));
       const oneLoopSec = (sEnd - sStart) / rate;
       // If user chose 1.5 min ("單次完整循環"), export exact 1 full track loop so looping is clean; otherwise exact requested minutes
       const durSec = minutes <= 1.6 ? oneLoopSec : minutes * 60;
       const totalSamples = Math.max(sampleRate, Math.round(durSec * sampleRate));
       const out = new Float32Array(totalSamples);
 
-      mixResampledTrack(out, 0, totalSamples, monoSrc, trackBuffer.sampleRate, sStart, sEnd, trackOrigBpm, bpm, sampleRate, musicVol, Math.floor(0.02 * sampleRate), true, true, { pos: 0 });
+      mixResampledTrack(out, 0, totalSamples, monoSrc, trackBuffer.sampleRate, sStart, sEnd, effOrigBpm, bpm, sampleRate, musicVol, Math.floor(0.02 * sampleRate), true, true, { pos: 0 });
 
       if (guideTick) {
         if (onProgress) onProgress('正在疊加精準步頻導引音（Tick）…');
@@ -1570,7 +1635,7 @@
   // Export Multi-Segment 170->180 Workout WAV (supports both Synth AND Real Audio Tracks / Custom MP3!)
   async function exportWorkoutWav({
     segments, style, guideTick, breath32 = false,
-    audioSource = 'synth', trackBuffer = null, trackOrigBpm = 170, trackStartSec = 0, trackEndSec = 0, musicVol = 0.78,
+    audioSource = 'synth', trackBuffer = null, trackOrigBpm = 170, trackStartSec = 0, trackEndSec = 0, keepOrigSpeed = false, musicVol = 0.78,
     onProgress
   }) {
     const sampleRate = 22050;
@@ -1616,7 +1681,8 @@
       if (isRealAudio) {
         const sStart = Math.max(0, trackStartSec || 0);
         const sEnd = Math.max(sStart + 1, trackEndSec || trackBuffer.duration);
-        mixResampledTrack(out, cursor, segLen, monoSrc, trackBuffer.sampleRate, sStart, sEnd, trackOrigBpm, seg.bpm, sampleRate, musicVol, fadeSamples, i > 0, i < segments.length - 1, phaseState);
+        const effOrigBpm = keepOrigSpeed ? seg.bpm : trackOrigBpm;
+        mixResampledTrack(out, cursor, segLen, monoSrc, trackBuffer.sampleRate, sStart, sEnd, effOrigBpm, seg.bpm, sampleRate, musicVol, fadeSamples, i > 0, i < segments.length - 1, phaseState);
         const tCycle = guideTick ? tickMap.get(seg.bpm) : null;
         if (tCycle) {
           const tLen = tCycle.length;
