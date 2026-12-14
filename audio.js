@@ -1271,13 +1271,10 @@
       this.guideTick = true;
       this.breath32 = false;
 
-      // Real audio track playback state ('synth' | 'track' | 'custom')
+      // Real audio track / multi-song playlist playback state ('synth' | 'track' | 'custom')
       this.audioSource = 'synth';
-      this.trackBuffer = null;
-      this.trackOrigBpm = 170;
-      this.trackStartSec = 0;
-      this.trackEndSec = 0;
-      this.trackAutoGain = 1.0;
+      this.playlist = []; // [{ id, title, buffer, origBpm, firstBeatSec, trimEndSec, autoGain }]
+      this.playlistIdx = 0;
       this.keepOrigSpeed = false;
       this.musicVol = 1.0;
       this.guideVol = 1.0;
@@ -1285,7 +1282,8 @@
 
       this.stepIdx = 0;
       this.nextNoteTime = 0;
-      this.onBeatVisual = null; // callback(stepIdx, bpm)
+      this.onBeatVisual = null;   // callback(stepIdx, bpm)
+      this.onTrackChange = null;  // callback(playlistIdx, trackObj, totalCount)
     }
 
     ensureCtx() {
@@ -1336,8 +1334,16 @@
       return this.ctx;
     }
 
-    getEffectiveRealMusicGain() {
-      return Math.max(0.2, Math.min(3.6, (this.trackAutoGain || 1.0) * this.musicVol));
+    getCurrentTrack() {
+      if (!this.playlist || this.playlist.length === 0) return null;
+      const idx = this.playlistIdx % this.playlist.length;
+      return this.playlist[idx];
+    }
+
+    getEffectiveRealMusicGain(trackObj) {
+      const tr = trackObj || this.getCurrentTrack();
+      const autoG = tr ? (tr.autoGain || 1.0) : 1.0;
+      return Math.max(0.2, Math.min(3.6, autoG * this.musicVol));
     }
 
     unlock() {
@@ -1352,15 +1358,17 @@
       } catch (_) {}
     }
 
-    getTrackPlaybackRate() {
+    getTrackPlaybackRate(trackObj) {
       if (this.keepOrigSpeed) return 1.0;
-      const orig = Math.max(60, this.trackOrigBpm || 170);
+      const tr = trackObj || this.getCurrentTrack();
+      const orig = Math.max(60, (tr && tr.origBpm) ? tr.origBpm : 170);
       return Math.max(0.65, Math.min(1.45, this.bpm / orig));
     }
 
     stopTrackNode() {
       if (this.trackNode) {
         try {
+          this.trackNode.onended = null;
           this.trackNode.stop();
           this.trackNode.disconnect();
         } catch (_) {}
@@ -1370,29 +1378,54 @@
 
     startTrackNodeAt(startTime) {
       this.stopTrackNode();
-      if (this.audioSource === 'synth' || !this.trackBuffer || !this.ctx) return;
+      if (this.audioSource === 'synth' || !this.playlist || this.playlist.length === 0 || !this.ctx) return;
+
+      const idx = this.playlistIdx % this.playlist.length;
+      this.playlistIdx = idx;
+      const tr = this.playlist[idx];
+      if (!tr || !tr.buffer) return;
+
       const src = this.ctx.createBufferSource();
-      src.buffer = this.trackBuffer;
-      src.loop = true;
-      const sStart = Math.max(0, Math.min(this.trackStartSec || 0, this.trackBuffer.duration - 0.5));
-      const sEnd = Math.max(sStart + 0.5, Math.min(this.trackEndSec || this.trackBuffer.duration, this.trackBuffer.duration));
-      src.loopStart = sStart;
-      src.loopEnd = sEnd;
-      src.playbackRate.setValueAtTime(this.getTrackPlaybackRate(), startTime);
-      this.musicGain.gain.setValueAtTime(this.getEffectiveRealMusicGain(), startTime);
+      src.buffer = tr.buffer;
+      const sStart = Math.max(0, Math.min(tr.firstBeatSec || 0, tr.buffer.duration - 0.5));
+      const sEnd = Math.max(sStart + 0.5, Math.min(tr.trimEndSec || tr.buffer.duration, tr.buffer.duration));
+      const multi = this.playlist.length > 1;
+
+      src.playbackRate.setValueAtTime(this.getTrackPlaybackRate(tr), startTime);
+      this.musicGain.gain.setValueAtTime(this.getEffectiveRealMusicGain(tr), startTime);
       src.connect(this.musicGain);
-      src.start(startTime, sStart);
+
+      if (multi) {
+        src.loop = false;
+        src.onended = () => {
+          if (this.running && this.trackNode === src && this.audioSource !== 'synth' && this.playlist.length > 0) {
+            this.playlistIdx = (this.playlistIdx + 1) % this.playlist.length;
+            this.startTrackNodeAt(this.ctx.currentTime + 0.015);
+          }
+        };
+        src.start(startTime, sStart, sEnd - sStart);
+      } else {
+        src.loop = true;
+        src.loopStart = sStart;
+        src.loopEnd = sEnd;
+        src.start(startTime, sStart);
+      }
+
       this.trackNode = src;
+      if (this.onTrackChange) {
+        this.onTrackChange(this.playlistIdx, tr, this.playlist.length);
+      }
     }
 
     setParams({
       bpm, style, guideTick, breath32,
-      audioSource, trackBuffer, trackOrigBpm, trackStartSec, trackEndSec, trackAutoGain, keepOrigSpeed, musicVol, guideVol
+      audioSource, playlist, keepOrigSpeed, musicVol, guideVol
     }) {
       const prevSource = this.audioSource;
-      const prevBuffer = this.trackBuffer;
+      const prevSig = this.playlist.map((t) => t.id).join('|');
       let rateDirty = false;
       let volDirty = false;
+      let listChanged = false;
 
       if (typeof bpm === 'number') {
         this.bpm = Math.max(140, Math.min(195, bpm));
@@ -1402,21 +1435,20 @@
       if (typeof guideTick === 'boolean') this.guideTick = guideTick;
       if (typeof breath32 === 'boolean') this.breath32 = breath32;
       if (typeof audioSource === 'string') this.audioSource = audioSource;
-      if (trackBuffer !== undefined) this.trackBuffer = trackBuffer;
-      if (typeof trackOrigBpm === 'number') {
-        this.trackOrigBpm = Math.max(60, Math.min(240, trackOrigBpm));
+      if (Array.isArray(playlist)) {
+        this.playlist = playlist;
+        const nextSig = playlist.map((t) => t.id).join('|');
+        if (nextSig !== prevSig) {
+          this.playlistIdx = 0;
+          listChanged = true;
+        }
         rateDirty = true;
-      }
-      if (typeof trackAutoGain === 'number') {
-        this.trackAutoGain = Math.max(0.5, Math.min(3.0, trackAutoGain));
         volDirty = true;
       }
       if (typeof keepOrigSpeed === 'boolean') {
         this.keepOrigSpeed = keepOrigSpeed;
         rateDirty = true;
       }
-      if (typeof trackStartSec === 'number') this.trackStartSec = trackStartSec;
-      if (typeof trackEndSec === 'number') this.trackEndSec = trackEndSec;
       if (typeof musicVol === 'number') {
         this.musicVol = Math.max(0.3, Math.min(1.5, musicVol));
         volDirty = true;
@@ -1436,7 +1468,7 @@
       if (this.running && this.ctx) {
         if (this.audioSource === 'synth') {
           this.stopTrackNode();
-        } else if (prevSource !== this.audioSource || prevBuffer !== this.trackBuffer) {
+        } else if (prevSource !== this.audioSource || listChanged) {
           this.startTrackNodeAt(this.nextNoteTime || this.ctx.currentTime + 0.02);
         } else if (rateDirty && this.trackNode) {
           this.trackNode.playbackRate.setValueAtTime(this.getTrackPlaybackRate(), this.ctx.currentTime);
@@ -1451,10 +1483,11 @@
       this.stop();
       this.running = true;
       this.stepIdx = 0;
+      this.playlistIdx = 0;
       this.nextNoteTime = c.currentTime + 0.06;
       if (this.synthGain) this.synthGain.gain.setValueAtTime(this.musicVol, this.nextNoteTime);
       if (this.guideGain) this.guideGain.gain.setValueAtTime(this.guideVol, this.nextNoteTime);
-      if (this.audioSource !== 'synth' && this.trackBuffer) {
+      if (this.audioSource !== 'synth' && this.playlist.length > 0) {
         this.startTrackNodeAt(this.nextNoteTime);
       }
       this.timerId = setInterval(() => this.scheduler(), 25);
@@ -1633,42 +1666,65 @@
     return v / (1 + 0.42 * Math.abs(v));
   }
 
-  // Ultra-fast linear-interpolated STEREO resampling of a real AudioBuffer at exact tempo ratio!
-  function mixResampledTrackStereo(outL, outR, outOffset, segLen, srcL, srcR, srcSr, startSec, endSec, origBpm, targetBpm, outSr, gain, fadeSamples, fadeStart, fadeEnd, srcPhaseState) {
-    const startIdx = Math.max(0, Math.floor(startSec * srcSr));
-    const endIdx = Math.min(srcL.length - 2, Math.max(startIdx + srcSr, Math.floor(endSec * srcSr)));
-    const span = Math.max(1, endIdx - startIdx);
-    const rate = Math.max(0.65, Math.min(1.45, targetBpm / Math.max(60, origBpm)));
-    const srcStep = rate * (srcSr / outSr);
-    const loopXfade = Math.min(Math.floor(0.045 * srcSr), Math.floor(span / 4));
+  // Prepare lightweight channel views for an array of playlist tracks (avoids repeated channel lookups)
+  function prepareExportPlaylist(playlist, musicVol) {
+    return playlist.map((tr) => {
+      const buf = tr.buffer;
+      const srcL = buf.getChannelData(0);
+      const srcR = buf.numberOfChannels > 1 ? buf.getChannelData(1) : srcL;
+      const sr = buf.sampleRate;
+      const startIdx = Math.max(0, Math.floor((tr.firstBeatSec || 0) * sr));
+      const endIdx = Math.min(srcL.length - 2, Math.max(startIdx + sr, Math.floor((tr.trimEndSec || buf.duration) * sr)));
+      const span = Math.max(1, endIdx - startIdx);
+      const gain = Math.max(0.25, Math.min(3.8, (tr.autoGain || 1.0) * musicVol * 1.12));
+      return { srcL, srcR, sr, startIdx, span, origBpm: tr.origBpm || 170, gain };
+    });
+  }
 
-    let pos = srcPhaseState ? srcPhaseState.pos : 0;
+  // Ultra-fast linear-interpolated STEREO playlist resampler: seamlessly plays track 1 -> track 2 -> ... -> loop!
+  function mixResampledPlaylistStereo(outL, outR, segLen, prepList, targetBpm, keepOrigSpeed, outSr, fadeSamples, fadeStart, fadeEnd, plState) {
+    const count = prepList.length;
+    if (count === 0) return;
+
+    let tIdx = plState.trackIdx % count;
+    let pos = plState.pos;
+    let cur = prepList[tIdx];
+    let rate = keepOrigSpeed ? 1.0 : Math.max(0.65, Math.min(1.45, targetBpm / Math.max(60, cur.origBpm)));
+    let srcStep = rate * (cur.sr / outSr);
+    let trFade = Math.min(Math.floor(0.05 * cur.sr), Math.floor(cur.span / 4));
+
     for (let j = 0; j < segLen; j++) {
-      if (pos >= span) pos -= span * Math.floor(pos / span);
-      const absIdx = startIdx + pos;
-      const i0 = Math.floor(absIdx);
-      const frac = absIdx - i0;
-      let valL = srcL[i0] * (1 - frac) + srcL[i0 + 1] * frac;
-      let valR = srcR[i0] * (1 - frac) + srcR[i0 + 1] * frac;
-
-      if (pos > span - loopXfade) {
-        const w = (span - pos) / loopXfade;
-        const wrapIdx = startIdx + (pos - (span - loopXfade));
-        const wi0 = Math.floor(wrapIdx);
-        const wfrac = wrapIdx - wi0;
-        valL = valL * w + (srcL[wi0] * (1 - wfrac) + srcL[wi0 + 1] * wfrac) * (1 - w);
-        valR = valR * w + (srcR[wi0] * (1 - wfrac) + srcR[wi0 + 1] * wfrac) * (1 - w);
+      if (pos >= cur.span) {
+        tIdx = (tIdx + 1) % count;
+        pos = 0;
+        cur = prepList[tIdx];
+        rate = keepOrigSpeed ? 1.0 : Math.max(0.65, Math.min(1.45, targetBpm / Math.max(60, cur.origBpm)));
+        srcStep = rate * (cur.sr / outSr);
+        trFade = Math.min(Math.floor(0.05 * cur.sr), Math.floor(cur.span / 4));
       }
 
-      let env = 1.0;
-      if (fadeStart && j < fadeSamples) env *= j / fadeSamples;
-      if (fadeEnd && j >= segLen - fadeSamples) env *= (segLen - j) / fadeSamples;
+      const absIdx = cur.startIdx + pos;
+      const i0 = Math.floor(absIdx);
+      const frac = absIdx - i0;
+      const valL = cur.srcL[i0] * (1 - frac) + cur.srcL[i0 + 1] * frac;
+      const valR = cur.srcR[i0] * (1 - frac) + cur.srcR[i0 + 1] * frac;
 
-      outL[outOffset + j] += softBoost(valL, gain) * env;
-      outR[outOffset + j] += softBoost(valR, gain) * env;
+      // Smooth 50ms micro-fade at track boundary so track-to-track transitions never click
+      let trEnv = 1.0;
+      if (pos < trFade) trEnv *= pos / trFade;
+      else if (pos > cur.span - trFade) trEnv *= (cur.span - pos) / trFade;
+
+      let segEnv = trEnv;
+      if (fadeStart && j < fadeSamples) segEnv *= j / fadeSamples;
+      if (fadeEnd && j >= segLen - fadeSamples) segEnv *= (segLen - j) / fadeSamples;
+
+      outL[j] += softBoost(valL, cur.gain) * segEnv;
+      outR[j] += softBoost(valR, cur.gain) * segEnv;
       pos += srcStep;
     }
-    if (srcPhaseState) srcPhaseState.pos = pos % span;
+
+    plState.trackIdx = tIdx;
+    plState.pos = pos;
   }
 
   // Mix a crisp sine chime directly into Stereo Float32 PCM buffers (for workout segment transitions)
@@ -1686,9 +1742,9 @@
     }
   }
 
-  function encodeWav16Stereo(leftSamples, rightSamples, sampleRate) {
-    const numSamples = leftSamples.length;
-    const dataBytes = numSamples * 4; // 2 channels * 2 bytes/sample
+  // Create empty 16-bit Stereo WAV ArrayBuffer + DataView with header pre-written (low-RAM streaming!)
+  function createStereoWavBuffer(totalSamples, sampleRate) {
+    const dataBytes = totalSamples * 4;
     const buffer = new ArrayBuffer(44 + dataBytes);
     const view = new DataView(buffer);
 
@@ -1702,77 +1758,93 @@
     writeStr(12, 'fmt ');
     view.setUint32(16, 16, true);
     view.setUint16(20, 1, true);             // PCM
-    view.setUint16(22, 2, true);             // Stereo (2 channels!)
+    view.setUint16(22, 2, true);             // Stereo (2 channels)
     view.setUint32(24, sampleRate, true);
-    view.setUint32(28, sampleRate * 4, true); // Byte rate
-    view.setUint16(32, 4, true);             // Block align
-    view.setUint16(34, 16, true);            // 16-bit
+    view.setUint32(28, sampleRate * 4, true);
+    view.setUint16(32, 4, true);
+    view.setUint16(34, 16, true);
     writeStr(36, 'data');
     view.setUint32(40, dataBytes, true);
+    return { buffer, view };
+  }
 
-    let offset = 44;
-    for (let i = 0; i < numSamples; i++) {
-      const sL = Math.tanh(leftSamples[i] * 1.04);
-      const sR = Math.tanh(rightSamples[i] * 1.04);
-      view.setInt16(offset, sL < 0 ? sL * 0x8000 : sL * 0x7FFF, true);
-      view.setInt16(offset + 2, sR < 0 ? sR * 0x8000 : sR * 0x7FFF, true);
-      offset += 4;
+  function writeStereoChunkToWav(view, sampleOffset, chunkL, chunkR, count) {
+    let byteOff = 44 + sampleOffset * 4;
+    for (let i = 0; i < count; i++) {
+      const sL = Math.tanh(chunkL[i] * 1.04);
+      const sR = Math.tanh(chunkR[i] * 1.04);
+      view.setInt16(byteOff, sL < 0 ? sL * 0x8000 : sL * 0x7FFF, true);
+      view.setInt16(byteOff + 2, sR < 0 ? sR * 0x8000 : sR * 0x7FFF, true);
+      byteOff += 4;
     }
+  }
+
+  function encodeWav16Stereo(leftSamples, rightSamples, sampleRate) {
+    const { buffer, view } = createStereoWavBuffer(leftSamples.length, sampleRate);
+    writeStereoChunkToWav(view, 0, leftSamples, rightSamples, leftSamples.length);
     return new Blob([buffer], { type: 'audio/wav' });
   }
 
-  // Export Steady BPM Seamless Stereo Loop WAV (preserves stereo music & L/R ear footstep Tick!)
+  // Export Steady BPM Seamless Stereo Loop WAV (supports Synth AND Single/Multi-Song Playlist!)
   async function exportSteadyWav({
     bpm, minutes, style, guideTick, breath32 = false,
-    audioSource = 'synth', trackBuffer = null, trackOrigBpm = 170, trackStartSec = 0, trackEndSec = 0, trackAutoGain = 1.0, keepOrigSpeed = false, musicVol = 1.0, guideVol = 1.0,
+    audioSource = 'synth', playlist = [], keepOrigSpeed = false, musicVol = 1.0, guideVol = 1.0,
     onProgress
   }) {
-    const sampleRate = 22050;
+    const isRealAudio = (audioSource !== 'synth' && Array.isArray(playlist) && playlist.length > 0);
 
-    if (audioSource !== 'synth' && trackBuffer) {
-      if (onProgress) onProgress('正在對拍重取樣立體聲真實音樂…');
-      const srcL = trackBuffer.getChannelData(0);
-      const srcR = trackBuffer.numberOfChannels > 1 ? trackBuffer.getChannelData(1) : srcL;
-      const sStart = Math.max(0, trackStartSec || 0);
-      const sEnd = Math.max(sStart + 1, trackEndSec || trackBuffer.duration);
-      const effOrigBpm = keepOrigSpeed ? bpm : trackOrigBpm;
-      const rate = keepOrigSpeed ? 1.0 : Math.max(0.65, Math.min(1.45, bpm / Math.max(60, trackOrigBpm)));
-      const oneLoopSec = (sEnd - sStart) / rate;
-      const durSec = minutes <= 1.6 ? oneLoopSec : minutes * 60;
+    if (isRealAudio) {
+      if (onProgress) onProgress(`正在對拍重取樣 ${playlist.length} 首立體聲音樂…`);
+      const prepList = prepareExportPlaylist(playlist, musicVol);
+      const totalPlaylistSec = prepList.reduce((acc, p) => {
+        const r = keepOrigSpeed ? 1.0 : Math.max(0.65, Math.min(1.45, bpm / Math.max(60, p.origBpm)));
+        return acc + (p.span / p.sr) / r;
+      }, 0);
+      // If "1.5 分鐘 (單次循環)" selected, export exact 1 complete pass of the selected track(s) (capped at 30 min); otherwise exact requested minutes
+      const durSec = minutes <= 1.6 ? Math.min(totalPlaylistSec, 1800) : minutes * 60;
+      const sampleRate = durSec > 1500 ? 16000 : 22050;
       const totalSamples = Math.max(sampleRate, Math.round(durSec * sampleRate));
-      const outL = new Float32Array(totalSamples);
-      const outR = new Float32Array(totalSamples);
-      const effGain = Math.max(0.25, Math.min(3.8, (trackAutoGain || 1.0) * musicVol * 1.12));
 
-      mixResampledTrackStereo(outL, outR, 0, totalSamples, srcL, srcR, trackBuffer.sampleRate, sStart, sEnd, effOrigBpm, bpm, sampleRate, effGain, Math.floor(0.02 * sampleRate), true, true, { pos: 0 });
+      const tickCycle = guideTick ? await renderTickCycleStereoPCM(bpm, sampleRate, guideVol) : null;
+      const breathCycle = breath32 ? await renderBreath32CyclePCM(bpm, sampleRate, guideVol) : null;
 
-      if (guideTick) {
-        if (onProgress) onProgress('正在疊加左右耳立體聲步頻導引音…');
-        const tickCycle = await renderTickCycleStereoPCM(bpm, sampleRate, guideVol);
-        const tLen = tickCycle.length;
-        for (let i = 0; i < totalSamples; i++) {
-          const ti = i % tLen;
-          outL[i] += tickCycle.L[ti];
-          outR[i] += tickCycle.R[ti];
+      if (onProgress) onProgress(`正在串流封裝 ${Math.round(totalSamples / sampleRate)} 秒立體聲 WAV…`);
+      const { buffer, view } = createStereoWavBuffer(totalSamples, sampleRate);
+      const chunkCap = sampleRate * 30;
+      const cL = new Float32Array(chunkCap);
+      const cR = new Float32Array(chunkCap);
+      const plState = { trackIdx: 0, pos: 0 };
+      const fadeSamples = Math.floor(0.02 * sampleRate);
+
+      for (let off = 0; off < totalSamples; off += chunkCap) {
+        const len = Math.min(chunkCap, totalSamples - off);
+        cL.fill(0, 0, len);
+        cR.fill(0, 0, len);
+        mixResampledPlaylistStereo(cL, cR, len, prepList, bpm, keepOrigSpeed, sampleRate, fadeSamples, off === 0, off + len >= totalSamples, plState);
+        if (tickCycle) {
+          const tLen = tickCycle.length;
+          for (let j = 0; j < len; j++) {
+            const ti = (off + j) % tLen;
+            cL[j] += tickCycle.L[ti];
+            cR[j] += tickCycle.R[ti];
+          }
         }
-      }
-      if (breath32) {
-        if (onProgress) onProgress('正在疊加 3:2 節律呼吸提示…');
-        const breathCycle = await renderBreath32CyclePCM(bpm, sampleRate, guideVol);
-        const bLen = breathCycle.length;
-        for (let i = 0; i < totalSamples; i++) {
-          const bv = breathCycle[i % bLen];
-          outL[i] += bv;
-          outR[i] += bv;
+        if (breathCycle) {
+          const bLen = breathCycle.length;
+          for (let j = 0; j < len; j++) {
+            const bv = breathCycle[(off + j) % bLen];
+            cL[j] += bv;
+            cR[j] += bv;
+          }
         }
+        writeStereoChunkToWav(view, off, cL, cR, len);
       }
 
-      if (onProgress) onProgress(`正在打包 ${Math.round(totalSamples / sampleRate)} 秒立體聲 WAV…`);
-      const blob = encodeWav16Stereo(outL, outR, sampleRate);
-      return { blob, durationSec: totalSamples / sampleRate };
+      return { blob: new Blob([buffer], { type: 'audio/wav' }), durationSec: totalSamples / sampleRate };
     }
 
-    // Default Synth Stereo export
+    // Default Synth Stereo export (chunked low-RAM streaming)
+    const sampleRate = minutes > 25 ? 16000 : 22050;
     if (onProgress) onProgress('正在合成 32 小節立體聲四段式母帶…');
     const cycle = await renderCycleStereoPCM(bpm, style, guideTick, sampleRate, musicVol, guideVol);
     const breathCycle = breath32 ? await renderBreath32CyclePCM(bpm, sampleRate, guideVol) : null;
@@ -1782,40 +1854,46 @@
     const totalSamples = repeats * cycle.length;
 
     if (onProgress) onProgress(`正在封裝 ${Math.round(totalSamples / sampleRate)} 秒立體聲無縫 WAV…`);
-    const outL = new Float32Array(totalSamples);
-    const outR = new Float32Array(totalSamples);
-    for (let r = 0; r < repeats; r++) {
-      outL.set(cycle.L, r * cycle.length);
-      outR.set(cycle.R, r * cycle.length);
-    }
-    if (breathCycle) {
-      const bLen = breathCycle.length;
-      for (let i = 0; i < totalSamples; i++) {
-        const bv = breathCycle[i % bLen];
-        outL[i] += bv;
-        outR[i] += bv;
+    const { buffer, view } = createStereoWavBuffer(totalSamples, sampleRate);
+    const chunkCap = sampleRate * 30;
+    const cL = new Float32Array(chunkCap);
+    const cR = new Float32Array(chunkCap);
+    const cLen = cycle.length;
+
+    for (let off = 0; off < totalSamples; off += chunkCap) {
+      const len = Math.min(chunkCap, totalSamples - off);
+      for (let j = 0; j < len; j++) {
+        const ci = (off + j) % cLen;
+        let sL = cycle.L[ci];
+        let sR = cycle.R[ci];
+        if (breathCycle) {
+          const bv = breathCycle[(off + j) % breathCycle.length];
+          sL += bv;
+          sR += bv;
+        }
+        cL[j] = sL;
+        cR[j] = sR;
       }
+      writeStereoChunkToWav(view, off, cL, cR, len);
     }
 
-    const blob = encodeWav16Stereo(outL, outR, sampleRate);
-    return { blob, durationSec: totalSamples / sampleRate };
+    return { blob: new Blob([buffer], { type: 'audio/wav' }), durationSec: totalSamples / sampleRate };
   }
 
-  // Export Multi-Segment 170->180 Workout Stereo WAV (supports Synth & Real Audio Tracks / Custom MP3!)
+  // Export Multi-Segment Custom/Preset Workout Stereo WAV (low-RAM chunked streaming + Multi-Song Playlist!)
   async function exportWorkoutWav({
     segments, style, guideTick, breath32 = false,
-    audioSource = 'synth', trackBuffer = null, trackOrigBpm = 170, trackStartSec = 0, trackEndSec = 0, trackAutoGain = 1.0, keepOrigSpeed = false, musicVol = 1.0, guideVol = 1.0,
+    audioSource = 'synth', playlist = [], keepOrigSpeed = false, musicVol = 1.0, guideVol = 1.0,
     onProgress
   }) {
-    const sampleRate = 22050;
+    const totalSecAll = segments.reduce((acc, s) => acc + s.sec, 0);
+    const sampleRate = totalSecAll > 1500 ? 16000 : 22050;
     const uniqueBpms = [...new Set(segments.map((s) => s.bpm))];
     const cycleMap = new Map();
     const tickMap = new Map();
     const breathMap = new Map();
-    const isRealAudio = (audioSource !== 'synth' && !!trackBuffer);
-    const srcL = isRealAudio ? trackBuffer.getChannelData(0) : null;
-    const srcR = isRealAudio ? (trackBuffer.numberOfChannels > 1 ? trackBuffer.getChannelData(1) : srcL) : null;
-    const effGain = Math.max(0.25, Math.min(3.8, (trackAutoGain || 1.0) * musicVol * 1.12));
+    const isRealAudio = (audioSource !== 'synth' && Array.isArray(playlist) && playlist.length > 0);
+    const prepList = isRealAudio ? prepareExportPlaylist(playlist, musicVol) : null;
 
     for (let i = 0; i < uniqueBpms.length; i++) {
       const b = uniqueBpms[i];
@@ -1832,85 +1910,105 @@
     }
 
     let totalSamples = 0;
+    const segStarts = [];
     const segSamplesList = segments.map((seg) => {
+      segStarts.push(totalSamples);
       const len = Math.round(seg.sec * sampleRate);
       totalSamples += len;
       return len;
     });
 
-    if (onProgress) onProgress(isRealAudio ? '正在依課表變速拼接立體聲音樂並加入提示音…' : '正在拼接課表並加入換段提示音…');
-    const outL = new Float32Array(totalSamples);
-    const outR = new Float32Array(totalSamples);
-    let cursor = 0;
-    const phaseState = { pos: 0 };
+    const cueEvents = [];
+    for (let i = 0; i < segments.length - 1; i++) {
+      const segEndSec = (segStarts[i] + segSamplesList[i]) / sampleRate;
+      const isUp = segments[i + 1].bpm >= segments[i].bpm;
+      cueEvents.push({ startSec: segEndSec - 3.0, freq: 660, durSec: 0.14, amp: 0.35 });
+      cueEvents.push({ startSec: segEndSec - 2.0, freq: 660, durSec: 0.14, amp: 0.35 });
+      cueEvents.push({ startSec: segEndSec - 1.0, freq: 880, durSec: 0.16, amp: 0.40 });
+      const chimeNotes = isUp ? [72, 76, 79, 84] : [79, 76, 72];
+      chimeNotes.forEach((m, k) => {
+        cueEvents.push({ startSec: segEndSec + k * 0.065, freq: midi(m), durSec: 0.25, amp: 0.32 });
+      });
+    }
+
+    if (onProgress) onProgress(`正在串流拼接 ${Math.round(totalSecAll / 60)} 分鐘立體聲課表${isRealAudio ? `（${playlist.length} 首輪播）` : ''}…`);
+    const { buffer, view } = createStereoWavBuffer(totalSamples, sampleRate);
+    const chunkCap = sampleRate * 30;
+    const cL = new Float32Array(chunkCap);
+    const cR = new Float32Array(chunkCap);
+    const plState = { trackIdx: 0, pos: 0 };
 
     for (let i = 0; i < segments.length; i++) {
       const seg = segments[i];
+      const segStartGlobal = segStarts[i];
       const segLen = segSamplesList[i];
       const bCycle = breath32 ? breathMap.get(seg.bpm) : null;
       const fadeSamples = Math.min(Math.floor(0.06 * sampleRate), Math.floor(segLen / 4));
+      const tCycle = (isRealAudio && guideTick) ? tickMap.get(seg.bpm) : null;
+      const sCycle = !isRealAudio ? cycleMap.get(seg.bpm) : null;
 
-      if (isRealAudio) {
-        const sStart = Math.max(0, trackStartSec || 0);
-        const sEnd = Math.max(sStart + 1, trackEndSec || trackBuffer.duration);
-        const effOrigBpm = keepOrigSpeed ? seg.bpm : trackOrigBpm;
-        mixResampledTrackStereo(outL, outR, cursor, segLen, srcL, srcR, trackBuffer.sampleRate, sStart, sEnd, effOrigBpm, seg.bpm, sampleRate, effGain, fadeSamples, i > 0, i < segments.length - 1, phaseState);
-        const tCycle = guideTick ? tickMap.get(seg.bpm) : null;
-        if (tCycle) {
-          const tLen = tCycle.length;
-          for (let j = 0; j < segLen; j++) {
-            const ti = j % tLen;
-            outL[cursor + j] += tCycle.L[ti];
-            outR[cursor + j] += tCycle.R[ti];
+      for (let segOff = 0; segOff < segLen; segOff += chunkCap) {
+        const len = Math.min(chunkCap, segLen - segOff);
+        const globalOff = segStartGlobal + segOff;
+        cL.fill(0, 0, len);
+        cR.fill(0, 0, len);
+
+        if (isRealAudio) {
+          mixResampledPlaylistStereo(
+            cL, cR, len, prepList, seg.bpm, keepOrigSpeed, sampleRate,
+            fadeSamples, i > 0 && segOff === 0, i < segments.length - 1 && (segOff + len >= segLen), plState
+          );
+          if (tCycle) {
+            const tLen = tCycle.length;
+            for (let j = 0; j < len; j++) {
+              const ti = (segOff + j) % tLen;
+              cL[j] += tCycle.L[ti];
+              cR[j] += tCycle.R[ti];
+            }
           }
-        }
-        if (bCycle) {
-          const bLen = bCycle.length;
-          for (let j = 0; j < segLen; j++) {
-            const bv = bCycle[j % bLen];
-            outL[cursor + j] += bv;
-            outR[cursor + j] += bv;
-          }
-        }
-      } else {
-        const cycle = cycleMap.get(seg.bpm);
-        const cLen = cycle.length;
-        for (let j = 0; j < segLen; j++) {
-          const ci = j % cLen;
-          let sL = cycle.L[ci];
-          let sR = cycle.R[ci];
           if (bCycle) {
-            const bv = bCycle[j % bCycle.length];
-            sL += bv;
-            sR += bv;
+            const bLen = bCycle.length;
+            for (let j = 0; j < len; j++) {
+              const bv = bCycle[(segOff + j) % bLen];
+              cL[j] += bv;
+              cR[j] += bv;
+            }
           }
-          let env = 1.0;
-          if (i > 0 && j < fadeSamples) env *= j / fadeSamples;
-          if (i < segments.length - 1 && j >= segLen - fadeSamples) env *= (segLen - j) / fadeSamples;
-          outL[cursor + j] += sL * env;
-          outR[cursor + j] += sR * env;
+        } else {
+          const cLen = sCycle.length;
+          for (let j = 0; j < len; j++) {
+            const posInSeg = segOff + j;
+            const ci = posInSeg % cLen;
+            let sL = sCycle.L[ci];
+            let sR = sCycle.R[ci];
+            if (bCycle) {
+              const bv = bCycle[posInSeg % bCycle.length];
+              sL += bv;
+              sR += bv;
+            }
+            let env = 1.0;
+            if (i > 0 && posInSeg < fadeSamples) env *= posInSeg / fadeSamples;
+            if (i < segments.length - 1 && posInSeg >= segLen - fadeSamples) env *= (segLen - posInSeg) / fadeSamples;
+            cL[j] = sL * env;
+            cR[j] = sR * env;
+          }
         }
-      }
 
-      if (i < segments.length - 1) {
-        const nextBpm = segments[i + 1].bpm;
-        const endSec = (cursor + segLen) / sampleRate;
-        mixBeepIntoStereoPCM(outL, outR, sampleRate, endSec - 3.0, 660, 0.14, 0.35);
-        mixBeepIntoStereoPCM(outL, outR, sampleRate, endSec - 2.0, 660, 0.14, 0.35);
-        mixBeepIntoStereoPCM(outL, outR, sampleRate, endSec - 1.0, 880, 0.16, 0.40);
-        const isUp = nextBpm >= seg.bpm;
-        const chimeNotes = isUp ? [72, 76, 79, 84] : [79, 76, 72];
-        chimeNotes.forEach((m, k) => {
-          mixBeepIntoStereoPCM(outL, outR, sampleRate, endSec + k * 0.065, midi(m), 0.25, 0.32);
-        });
-      }
+        const chunkStartSec = globalOff / sampleRate;
+        const chunkEndSec = (globalOff + len) / sampleRate;
+        for (let k = 0; k < cueEvents.length; k++) {
+          const ev = cueEvents[k];
+          if (ev.startSec + ev.durSec < chunkStartSec || ev.startSec > chunkEndSec) continue;
+          const relStartSec = ev.startSec - chunkStartSec;
+          mixBeepIntoStereoPCM(cL, cR, sampleRate, relStartSec, ev.freq, ev.durSec, ev.amp);
+        }
 
-      cursor += segLen;
+        writeStereoChunkToWav(view, globalOff, cL, cR, len);
+      }
     }
 
-    if (onProgress) onProgress('正在打包立體聲 .WAV 音檔…');
-    const blob = encodeWav16Stereo(outL, outR, sampleRate);
-    return { blob, durationSec: totalSamples / sampleRate };
+    if (onProgress) onProgress('正在完成立體聲 .WAV 封裝…');
+    return { blob: new Blob([buffer], { type: 'audio/wav' }), durationSec: totalSamples / sampleRate };
   }
 
   window.RunBeatAudio = {

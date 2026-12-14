@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./style.css?v=6" />
+  <link rel="stylesheet" href="./style.css?v=8" />
 </head>
 <body>
   <div class="shell">
@@ -22,7 +22,7 @@
         <span class="brand-dot">🏃</span>
         <div>
           <h1>RunBeat</h1>
-          <div class="brand-sub">170 → 180 步頻進階訓練</div>
+          <div class="brand-sub">步頻進階與自訂課表訓練</div>
         </div>
       </div>
       <button id="btnWakeLock" class="pill-btn" type="button" title="防止螢幕休眠">☀️ 防休眠</button>
@@ -31,7 +31,7 @@
     <!-- Mode Tabs -->
     <nav class="mode-tabs" role="tablist" aria-label="訓練模式">
       <button class="tab-btn active" type="button" data-mode="steady" role="tab" aria-selected="true">🎯 定速步頻</button>
-      <button class="tab-btn" type="button" data-mode="workout" role="tab" aria-selected="false">📈 170→180 課表</button>
+      <button class="tab-btn" type="button" data-mode="workout" role="tab" aria-selected="false">📈 漸進／自訂課表</button>
     </nav>
 
     <!-- Live Cadence Dial & Footstep Visualizer -->
@@ -104,13 +104,45 @@
       <input id="bpmSlider" class="bpm-slider" type="range" min="140" max="195" step="1" value="172" aria-label="步頻滑桿" />
     </section>
 
-    <!-- Workout Mode Panel: 4 Curated 170->180 Plans -->
+    <!-- Workout Mode Panel: Configurable Base BPM + 5 Curated Templates + Per-Segment Editor -->
     <section id="workoutPanel" class="card hidden">
       <div class="card-head">
-        <h2>170 → 180 漸進間歇課表</h2>
+        <h2>漸進與長跑課表</h2>
         <span class="hint-txt">換段前自動 3-2-1 提示</span>
       </div>
+
+      <!-- Starting Cadence Selector (Generalizes all presets from any starting BPM!) -->
+      <div class="base-bpm-bar">
+        <div class="bb-top">
+          <span class="bb-label">🎯 起始基準步頻（所有範本自動跟著換算）</span>
+          <div class="cb-controls">
+            <button id="btnBaseMinus" class="mini-btn" type="button">−</button>
+            <input id="baseBpmInput" class="cb-num" type="number" min="150" max="185" value="170" aria-label="起始步頻" />
+            <button id="btnBasePlus" class="mini-btn" type="button">+</button>
+          </div>
+        </div>
+        <div id="baseBpmChips" class="bb-chips">
+          <button class="bb-chip" type="button" data-base="160">160 起跑</button>
+          <button class="bb-chip" type="button" data-base="165">165 進階</button>
+          <button class="bb-chip active" type="button" data-base="170">170 標準</button>
+          <button class="bb-chip" type="button" data-base="175">175 競速</button>
+        </div>
+      </div>
+
       <div id="workoutList" class="workout-list"></div>
+
+      <!-- Custom Per-Segment Duration (1-60 min) & BPM Editor -->
+      <div id="segEditorBox" class="seg-editor">
+        <div class="se-head">
+          <div>
+            <strong>✏️ 自訂各段時間與步頻</strong>
+            <small id="seSummary">共 3 段・總長 40 分鐘（單段最長 60 分鐘）</small>
+          </div>
+          <button id="btnResetWorkout" class="mini-btn" type="button" title="還原為此範本預設值">↺ 重設</button>
+        </div>
+        <div id="segEditorList" class="se-list"></div>
+        <button id="btnAddSeg" class="add-seg-btn" type="button">＋ 新增一個階段</button>
+      </div>
     </section>
 
     <!-- Music Source, Styles, Real CC Tracks, Custom MP3 & Cadence Controls -->
@@ -160,26 +192,40 @@
         </div>
       </div>
 
-      <!-- Panel B: Built-in Real Studio CC BY 4.0 Tracks -->
+      <!-- Panel B: Built-in Real Studio Tracks (Multi-Select Playlist!) -->
       <div id="trackPanel" class="hidden">
+        <div class="pl-quick-row">
+          <button id="btnPickModern" class="pl-quick-btn" type="button">🔥 電音搖滾 4 首</button>
+          <button id="btnPickClassical" class="pl-quick-btn" type="button">🎻 疾速古典 4 首</button>
+          <button id="btnPickAll" class="pl-quick-btn" type="button">🌟 全部 8 首輪播</button>
+        </div>
+        <div id="trackPlaylistHint" class="pl-hint">點選曲目可複選多首依序輪播（支援 40 分鐘長課表不單調）</div>
         <div id="trackGrid" class="track-list"></div>
         <div id="trackLoadStatus" class="track-status hidden"></div>
       </div>
 
-      <!-- Panel C: Custom User MP3 / M4A / WAV Upload -->
+      <!-- Panel C: Custom User Multi-MP3 / M4A / WAV Playlist Upload -->
       <div id="customPanel" class="custom-panel hidden">
         <label class="file-drop" for="customFileInput">
           <span class="fd-ico">📂</span>
           <div>
-            <strong id="customFileLabel">點此選擇手機／電腦裡的 MP3 / M4A / WAV</strong>
-            <small id="customFileMeta">自動偵測原曲 BPM，並同步變速鎖定 170→180 步頻與匯出 WAV</small>
+            <strong id="customFileLabel">點此選取一首或多首 MP3 / M4A / WAV（可連續追加）</strong>
+            <small id="customFileMeta">每首自動偵測 BPM 並依序輪播，同步鎖定 170→180 步頻與匯出 WAV</small>
           </div>
-          <input id="customFileInput" type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg,.aac" hidden />
+          <input id="customFileInput" type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg,.aac" multiple hidden />
         </label>
+
+        <div id="customListWrap" class="hidden">
+          <div class="cl-head">
+            <span id="customListSummary">已匯入 0 首</span>
+            <button id="btnClearCustom" class="mini-btn" type="button">清空歌單</button>
+          </div>
+          <div id="customTrackList" class="track-list"></div>
+        </div>
 
         <div id="customBpmBox" class="custom-bpm-box hidden">
           <div class="cb-row">
-            <span class="cb-label">原曲基準 BPM</span>
+            <span id="customEditTitle" class="cb-label">原曲基準 BPM</span>
             <div class="cb-controls">
               <button id="btnCustomHalf" class="mini-btn" type="button" title="原曲為雙倍拍">÷2</button>
               <button id="btnCustomMinus" class="mini-btn" type="button">−</button>
@@ -276,7 +322,7 @@
     </footer>
   </div>
 
-  <script src="./audio.js?v=6"></script>
-  <script src="./app.js?v=6"></script>
+  <script src="./audio.js?v=8"></script>
+  <script src="./app.js?v=8"></script>
 </body>
 </html>
