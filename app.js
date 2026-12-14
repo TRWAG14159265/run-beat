@@ -118,6 +118,10 @@
   const musicVolRow = document.getElementById('musicVolRow');
   const musicVolSlider = document.getElementById('musicVolSlider');
   const musicVolVal = document.getElementById('musicVolVal');
+  const autoGainBadge = document.getElementById('autoGainBadge');
+  const guideVolSlider = document.getElementById('guideVolSlider');
+  const guideVolVal = document.getElementById('guideVolVal');
+  const keepOrigRow = document.getElementById('keepOrigRow');
   const chkKeepOrigSpeed = document.getElementById('chkKeepOrigSpeed');
   const rateHint = document.getElementById('rateHint');
 
@@ -144,7 +148,8 @@
   const BUILTIN_TRACKS = window.RunBeatAudio.BUILTIN_TRACKS || [];
   let audioSource = ['synth', 'track', 'custom'].includes(prefs.audioSource) ? prefs.audioSource : 'synth';
   let selectedTrackId = prefs.selectedTrackId || (BUILTIN_TRACKS[0] ? BUILTIN_TRACKS[0].id : '');
-  let musicVol = typeof prefs.musicVol === 'number' ? Math.max(0.25, Math.min(1, prefs.musicVol)) : 0.78;
+  let musicVol = (prefs.ver >= 6 && typeof prefs.musicVol === 'number') ? Math.max(0.4, Math.min(1.5, prefs.musicVol)) : 1.0;
+  let guideVol = (prefs.ver >= 6 && typeof prefs.guideVol === 'number') ? Math.max(0.3, Math.min(1.5, prefs.guideVol)) : 1.0;
   let keepOrigSpeed = prefs.keepOrigSpeed === true;
 
   // Decoded audio state for built-in CC-BY tracks & custom user MP3/M4A
@@ -184,8 +189,8 @@
   function savePrefs() {
     try {
       localStorage.setItem(STORAGE_PREFS, JSON.stringify({
-        mode, bpm, style, guideTick, breath32, workoutId, exportMin,
-        audioSource, selectedTrackId, musicVol, keepOrigSpeed
+        ver: 6, mode, bpm, style, guideTick, breath32, workoutId, exportMin,
+        audioSource, selectedTrackId, musicVol, guideVol, keepOrigSpeed
       }));
     } catch (_) {}
   }
@@ -202,8 +207,10 @@
         trackOrigBpm: activeTrackInfo.origBpm,
         trackStartSec: activeTrackInfo.firstBeatSec,
         trackEndSec: activeTrackInfo.trimEndSec,
+        trackAutoGain: activeTrackInfo.autoGain || 1.0,
         keepOrigSpeed,
-        musicVol
+        musicVol,
+        guideVol
       };
     }
     if (audioSource === 'custom' && customTrackInfo) {
@@ -213,8 +220,10 @@
         trackOrigBpm: customTrackInfo.origBpm,
         trackStartSec: customTrackInfo.firstBeatSec,
         trackEndSec: customTrackInfo.trimEndSec,
+        trackAutoGain: customTrackInfo.autoGain || 1.0,
         keepOrigSpeed,
-        musicVol
+        musicVol,
+        guideVol
       };
     }
     return {
@@ -223,8 +232,10 @@
       trackOrigBpm: 170,
       trackStartSec: 0,
       trackEndSec: 0,
+      trackAutoGain: 1.0,
       keepOrigSpeed: false,
-      musicVol
+      musicVol,
+      guideVol
     };
   }
 
@@ -493,10 +504,20 @@
     synthPanel.classList.toggle('hidden', audioSource !== 'synth');
     trackPanel.classList.toggle('hidden', audioSource !== 'track');
     customPanel.classList.toggle('hidden', audioSource !== 'custom');
-    musicVolRow.classList.toggle('hidden', audioSource === 'synth');
+    keepOrigRow.classList.toggle('hidden', audioSource === 'synth');
     musicVolSlider.value = String(Math.round(musicVol * 100));
     musicVolVal.textContent = `${Math.round(musicVol * 100)}%`;
+    guideVolSlider.value = String(Math.round(guideVol * 100));
+    guideVolVal.textContent = `${Math.round(guideVol * 100)}%`;
     chkKeepOrigSpeed.checked = keepOrigSpeed;
+
+    const currentInfo = audioSource === 'track' ? activeTrackInfo : (audioSource === 'custom' ? customTrackInfo : null);
+    if (currentInfo && currentInfo.autoGain && currentInfo.autoGain > 1.12) {
+      autoGainBadge.classList.remove('hidden');
+      autoGainBadge.textContent = `自動響度增壓 ×${currentInfo.autoGain.toFixed(1)}`;
+    } else {
+      autoGainBadge.classList.add('hidden');
+    }
 
     if (audioSource === 'synth') {
       rateHint.textContent = '32 小節四段式';
@@ -722,6 +743,13 @@
     musicVolVal.textContent = `${Math.round(musicVol * 100)}%`;
     savePrefs();
     engine.setParams({ musicVol });
+  });
+
+  guideVolSlider.addEventListener('input', () => {
+    guideVol = Number(guideVolSlider.value) / 100;
+    guideVolVal.textContent = `${Math.round(guideVol * 100)}%`;
+    savePrefs();
+    engine.setParams({ guideVol });
   });
 
   chkKeepOrigSpeed.addEventListener('change', () => {

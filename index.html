@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./style.css?v=5" />
+  <link rel="stylesheet" href="./style.css?v=6" />
 </head>
 <body>
   <div class="shell">
@@ -196,14 +196,21 @@
         </div>
       </div>
 
-      <!-- Background Music Volume & Pitch Lock (shown for Real Tracks & Custom MP3) -->
-      <div id="musicVolRow" class="vol-row hidden">
+      <!-- Dual Independent Volume Mixer (Music + L/R Guide Tick & Breath) -->
+      <div id="musicVolRow" class="vol-row">
         <div class="vol-head">
-          <span>🔊 真實音樂音量（方便聽清 Tick 與呼吸）</span>
-          <strong id="musicVolVal">78%</strong>
+          <span>🔊 音樂音量 <small id="autoGainBadge" class="auto-gain-badge hidden"></small></span>
+          <strong id="musicVolVal">100%</strong>
         </div>
-        <input id="musicVolSlider" class="bpm-slider" type="range" min="25" max="100" step="1" value="78" aria-label="背景音樂音量" />
-        <label class="mini-check">
+        <input id="musicVolSlider" class="bpm-slider" type="range" min="40" max="150" step="1" value="100" aria-label="音樂音量" />
+
+        <div class="vol-head vol-head-gap">
+          <span>🔔 導引音音量（左耳高喀・右耳低咚・呼吸）</span>
+          <strong id="guideVolVal">100%</strong>
+        </div>
+        <input id="guideVolSlider" class="bpm-slider" type="range" min="30" max="150" step="1" value="100" aria-label="導引音音量" />
+
+        <label id="keepOrigRow" class="mini-check hidden">
           <input id="chkKeepOrigSpeed" type="checkbox" />
           <span>🎻 保持原速原調（×1.00 不變調，僅由 Tick／呼吸鎖定目標步頻）</span>
         </label>
@@ -211,8 +218,8 @@
 
       <label class="toggle-line">
         <div>
-          <strong>🔔 步頻清晰導引音（Tick）</strong>
-          <small>每一步疊加清脆木魚／鼓邊，更容易對準左右腳</small>
+          <strong>🔔 左右腳立體聲導引音（左耳高喀・右耳低咚）</strong>
+          <small>左腳高音偏左耳、右腳低音偏右耳（相差八度，單耳也能輕鬆分辨）</small>
         </div>
         <input id="chkGuideTick" type="checkbox" checked />
       </label>
@@ -236,10 +243,10 @@
       </p>
 
       <div id="exportDurRow" class="dur-row">
-        <button class="dur-btn active" type="button" data-min="1.5">1.5 分鐘<small>32小節循環 ~4MB</small></button>
-        <button class="dur-btn" type="button" data-min="5">5 分鐘<small>~12MB</small></button>
-        <button class="dur-btn" type="button" data-min="10">10 分鐘<small>~26MB</small></button>
-        <button class="dur-btn" type="button" data-min="20">20 分鐘<small>~52MB</small></button>
+        <button class="dur-btn active" type="button" data-min="1.5">1.5 分鐘<small>立體聲循環 ~8MB</small></button>
+        <button class="dur-btn" type="button" data-min="5">5 分鐘<small>~25MB</small></button>
+        <button class="dur-btn" type="button" data-min="10">10 分鐘<small>~50MB</small></button>
+        <button class="dur-btn" type="button" data-min="20">20 分鐘<small>~100MB</small></button>
       </div>
 
       <div id="exportWorkoutNote" class="export-note hidden">
@@ -269,7 +276,7 @@
     </footer>
   </div>
 
-  <script src="./audio.js?v=5"></script>
-  <script src="./app.js?v=5"></script>
+  <script src="./audio.js?v=6"></script>
+  <script src="./app.js?v=6"></script>
 </body>
 </html>

@@ -430,24 +430,88 @@
     src.stop(t + 0.38);
   }
 
-  function playGuideClick(ctx, dest, t, stepIdx, loud = false) {
+  // Helper: route a node into dest with stereo panning (-1 = Left, +1 = Right)
+  function connectPanned(ctx, node, dest, panVal = 0) {
+    if (panVal !== 0 && typeof ctx.createStereoPanner === 'function') {
+      const p = ctx.createStereoPanner();
+      p.pan.value = Math.max(-1, Math.min(1, panVal));
+      node.connect(p);
+      p.connect(dest);
+      return p;
+    }
+    node.connect(dest);
+    return node;
+  }
+
+  // Distinct Left vs. Right Foot Cadence Cue:
+  // - LEFT foot  (even step): Crisp bright high woodblock "喀!" (1046 Hz C6) panned LEFT (-0.68)
+  // - RIGHT foot (odd step) : Warm deep low wood-drum  "咚!" (523 Hz C5, full octave lower) panned RIGHT (+0.68)
+  // Full-octave pitch & timbre contrast guarantees L/R clarity even with a single earbud;
+  // stereo panning makes dual-earbud running effortless!
+  function playGuideClick(ctx, dest, t, stepIdx, loud = false, volScale = 1.0) {
     const isDownbeat = (stepIdx % 8) === 0;
     const isLeft = (stepIdx % 2) === 0;
-    const freq = isDownbeat ? 1240 : (isLeft ? 880 : 710);
-    const amp = (loud ? 0.38 : 0.19) * (isDownbeat ? 1.22 : 1.0);
+    const pan = isLeft ? -0.68 : 0.68;
+    const baseAmp = (loud ? 0.44 : 0.30) * Math.max(0.1, volScale);
 
-    const osc = ctx.createOscillator();
-    const g = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(freq, t);
-    osc.frequency.exponentialRampToValueAtTime(freq * 0.72, t + 0.032);
-    g.gain.setValueAtTime(0.001, t);
-    g.gain.linearRampToValueAtTime(amp, t + 0.002);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.042);
-    osc.connect(g);
-    g.connect(dest);
-    osc.start(t);
-    osc.stop(t + 0.048);
+    if (isLeft) {
+      // LEFT FOOT: Bright crisp high woodblock / rim click ("喀!")
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(isDownbeat ? 1175 : 1046.5, t);
+      osc.frequency.exponentialRampToValueAtTime(isDownbeat ? 932 : 830, t + 0.036);
+      const amp = baseAmp * (isDownbeat ? 1.18 : 1.0);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(amp, t + 0.002);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.048);
+      osc.connect(g);
+      connectPanned(ctx, g, dest, pan);
+      osc.start(t);
+      osc.stop(t + 0.055);
+
+      // Subtle bright overtone ping so Left cuts cleanly through loud music
+      const hi = ctx.createOscillator();
+      const hg = ctx.createGain();
+      hi.type = 'sine';
+      hi.frequency.setValueAtTime(isDownbeat ? 2093 : 1760, t);
+      hg.gain.setValueAtTime(0.001, t);
+      hg.gain.linearRampToValueAtTime(amp * 0.38, t + 0.002);
+      hg.gain.exponentialRampToValueAtTime(0.001, t + 0.028);
+      hi.connect(hg);
+      connectPanned(ctx, hg, dest, pan);
+      hi.start(t);
+      hi.stop(t + 0.034);
+    } else {
+      // RIGHT FOOT: Warm deeper wood-drum / low bongo ("咚!", full octave lower)
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(523.25, t);
+      osc.frequency.exponentialRampToValueAtTime(330, t + 0.052);
+      const amp = baseAmp * 1.12;
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(amp, t + 0.003);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.068);
+      osc.connect(g);
+      connectPanned(ctx, g, dest, pan);
+      osc.start(t);
+      osc.stop(t + 0.076);
+
+      // Soft warm body overtone for clear punch on small earbuds
+      const body = ctx.createOscillator();
+      const bg = ctx.createGain();
+      body.type = 'triangle';
+      body.frequency.setValueAtTime(660, t);
+      body.frequency.exponentialRampToValueAtTime(440, t + 0.024);
+      bg.gain.setValueAtTime(0.001, t);
+      bg.gain.linearRampToValueAtTime(amp * 0.32, t + 0.002);
+      bg.gain.exponentialRampToValueAtTime(0.001, t + 0.028);
+      body.connect(bg);
+      connectPanned(ctx, bg, dest, pan);
+      body.start(t);
+      body.stop(t + 0.034);
+    }
   }
 
   function playBassNote(ctx, dest, t, midiNote, dur, type = 'sawtooth', cutoff = 520, amp = 0.24) {
@@ -606,8 +670,9 @@
 
   // ---- 3:2 Rhythmic Breathing Audio Cue (Inhale 3 steps / Exhale 2 steps) ----
   // Alternating footstrike on exhale every 5 footsteps reduces unilateral impact & lowers HR.
-  function scheduleBreath32(ctx, dest, noiseBuf, t, stepIdx, stepDur) {
+  function scheduleBreath32(ctx, dest, noiseBuf, t, stepIdx, stepDur, volScale = 1.0) {
     const bStep = stepIdx % 5;
+    const v = Math.max(0.1, volScale);
     if (bStep === 0) {
       // INHALE (3 steps): gentle upward airy swell + soft warm ascending two-tone chime
       const dur = Math.min(stepDur * 2.55, 1.15);
@@ -621,8 +686,8 @@
       bp.frequency.exponentialRampToValueAtTime(1480, t + dur);
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.001, t);
-      g.gain.linearRampToValueAtTime(0.16, t + dur * 0.35);
-      g.gain.linearRampToValueAtTime(0.11, t + dur * 0.8);
+      g.gain.linearRampToValueAtTime(0.18 * v, t + dur * 0.35);
+      g.gain.linearRampToValueAtTime(0.12 * v, t + dur * 0.8);
       g.gain.exponentialRampToValueAtTime(0.001, t + dur);
       src.connect(bp);
       bp.connect(g);
@@ -631,8 +696,8 @@
       src.stop(t + dur + 0.02);
 
       // Soft melodic cue ("吸~") clearly audible even over rock drums
-      playSynthPluck(ctx, dest, t, 84, 0.14, 0.095, 'sine');
-      playSynthPluck(ctx, dest, t + 0.06, 88, 0.18, 0.085, 'sine');
+      playSynthPluck(ctx, dest, t, 84, 0.14, 0.105 * v, 'sine');
+      playSynthPluck(ctx, dest, t + 0.06, 88, 0.18, 0.095 * v, 'sine');
     } else if (bStep === 3) {
       // EXHALE (2 steps): warm descending airy release + soft downward cue ("呼~")
       const dur = Math.min(stepDur * 1.65, 0.8);
@@ -646,7 +711,7 @@
       bp.frequency.exponentialRampToValueAtTime(460, t + dur);
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.001, t);
-      g.gain.linearRampToValueAtTime(0.18, t + 0.035);
+      g.gain.linearRampToValueAtTime(0.20 * v, t + 0.035);
       g.gain.exponentialRampToValueAtTime(0.001, t + dur);
       src.connect(bp);
       bp.connect(g);
@@ -654,19 +719,21 @@
       src.start(t);
       src.stop(t + dur + 0.02);
 
-      playSynthPluck(ctx, dest, t, 79, 0.14, 0.095, 'sine');
-      playSynthPluck(ctx, dest, t + 0.06, 74, 0.18, 0.085, 'sine');
+      playSynthPluck(ctx, dest, t, 79, 0.14, 0.105 * v, 'sine');
+      playSynthPluck(ctx, dest, t + 0.06, 74, 0.18, 0.095 * v, 'sine');
     }
   }
 
   // Schedule 1 footstep (stepIdx = 0..N) across a full 32-bar (256-step, ~90s) 4-section arrangement!
-  function scheduleFootstep(ctx, dest, noiseBuf, t, stepIdx, stepDur, style, guideTick, breath32 = false) {
+  // musicDest receives synth instruments; guideDest receives L/R Tick & 3:2 Breathing so volumes stay independent.
+  function scheduleFootstep(ctx, musicDest, guideDest, noiseBuf, t, stepIdx, stepDur, style, guideTick, breath32 = false) {
     const cycleStep = stepIdx % 256;
     const section = Math.floor(cycleStep / 64);      // 0: Verse A, 1: Build B, 2: Chorus C, 3: Bridge->Riser D
     const secBar = Math.floor((cycleStep % 64) / 8); // 0..7 within each 8-bar section
     const barStep = cycleStep % 8;                   // 0..7 footsteps per bar
     const isAltPass = Math.floor(stepIdx / 256) % 2 === 1; // Extra live-mode subtle color on pass 2 (~3 min total!)
 
+    const dest = musicDest;
     const isBreakdown = (section === 3 && secBar < 4);
     const isRiser = ((section === 1 || section === 3) && secBar === 7);
     const isSectionStart = (secBar === 0 && barStep === 0);
@@ -674,7 +741,7 @@
     // ---- Style 0: Minimalist Metronome ----
     if (style === 'metronome') {
       playKick(ctx, dest, t, barStep === 0 ? 0.62 : (barStep % 2 === 0 ? 0.45 : 0.34), barStep % 2 === 0 ? 135 : 165, 52);
-      playGuideClick(ctx, dest, t, stepIdx, true);
+      playGuideClick(ctx, guideDest, t, stepIdx, true, 1.0);
       if (isSectionStart) {
         playSynthPluck(ctx, dest, t, 84, 0.18, 0.14, 'sine');
         playSynthPluck(ctx, dest, t + 0.05, 88, 0.18, 0.11, 'sine');
@@ -682,7 +749,7 @@
         playSynthPluck(ctx, dest, t, 84, 0.11, 0.10, 'sine');
       }
       if (breath32) {
-        scheduleBreath32(ctx, dest, noiseBuf, t, stepIdx, stepDur);
+        scheduleBreath32(ctx, guideDest, noiseBuf, t, stepIdx, stepDur, 1.0);
       }
       return;
     }
@@ -998,14 +1065,14 @@
       }
     }
 
-    // Optional crisp cadence tick layered on every footstep
+    // Optional crisp stereo L/R cadence tick layered on every footstep
     if (guideTick) {
-      playGuideClick(ctx, dest, t, stepIdx, false);
+      playGuideClick(ctx, guideDest, t, stepIdx, false, 1.0);
     }
 
     // Optional 3:2 Rhythmic Breathing Cue (Inhale 3 steps / Exhale 2 steps)
     if (breath32) {
-      scheduleBreath32(ctx, dest, noiseBuf, t, stepIdx, stepDur);
+      scheduleBreath32(ctx, guideDest, noiseBuf, t, stepIdx, stepDur, 1.0);
     }
   }
 
@@ -1059,6 +1126,21 @@
 
     const firstBeatSec = firstIdx / sr;
     const trimEndSec = Math.max(firstBeatSec + 1.0, lastIdx / sr);
+
+    // 3. Measure RMS loudness across active region for Auto-Loudness Normalization!
+    // Classical recordings often sit 10-14 dB quieter than modern rock/EDM;
+    // lifting to target RMS (~0.22) keeps outdoor running music full & punchy.
+    let sumSq = 0;
+    let rmsCount = 0;
+    const rmsStep = Math.max(1, Math.floor((lastIdx - firstIdx) / 18000));
+    for (let i = firstIdx; i <= lastIdx; i += rmsStep) {
+      const v = mono[i];
+      sumSq += v * v;
+      rmsCount++;
+    }
+    const rms = rmsCount > 0 ? Math.sqrt(sumSq / rmsCount) : 0.18;
+    const targetRms = 0.23;
+    const autoGain = Math.max(0.88, Math.min(2.85, targetRms / Math.max(0.03, rms)));
 
     let detectedBpm = 172;
     let rawBpm = 172;
@@ -1137,7 +1219,7 @@
       }
     }
 
-    return { buffer: audioBuffer, durationSec, firstBeatSec, trimEndSec, detectedBpm, rawBpm, folded };
+    return { buffer: audioBuffer, durationSec, firstBeatSec, trimEndSec, autoGain, rms, detectedBpm, rawBpm, folded };
   }
 
   let _sharedDecodeCtx = null;
@@ -1176,7 +1258,10 @@
     constructor() {
       this.ctx = null;
       this.master = null;
+      this.synthGain = null;
       this.musicGain = null;
+      this.musicComp = null;
+      this.guideGain = null;
       this.noiseBuf = null;
       this.running = false;
       this.timerId = null;
@@ -1192,8 +1277,10 @@
       this.trackOrigBpm = 170;
       this.trackStartSec = 0;
       this.trackEndSec = 0;
+      this.trackAutoGain = 1.0;
       this.keepOrigSpeed = false;
-      this.musicVol = 0.78;
+      this.musicVol = 1.0;
+      this.guideVol = 1.0;
       this.trackNode = null;
 
       this.stepIdx = 0;
@@ -1206,18 +1293,40 @@
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) return null;
         this.ctx = new AC();
-        const comp = this.ctx.createDynamicsCompressor();
-        comp.threshold.value = -10;
-        comp.ratio.value = 4;
-        comp.connect(this.ctx.destination);
+        const masterComp = this.ctx.createDynamicsCompressor();
+        masterComp.threshold.value = -6;
+        masterComp.knee.value = 8;
+        masterComp.ratio.value = 6;
+        masterComp.attack.value = 0.003;
+        masterComp.release.value = 0.12;
+        masterComp.connect(this.ctx.destination);
 
         this.master = this.ctx.createGain();
-        this.master.gain.value = 0.88;
-        this.master.connect(comp);
+        this.master.gain.value = 0.94;
+        this.master.connect(masterComp);
+
+        // Synth music bus
+        this.synthGain = this.ctx.createGain();
+        this.synthGain.gain.value = this.musicVol;
+        this.synthGain.connect(this.master);
+
+        // Real audio bus with dedicated warm compressor so classical quiet passages stay full & loud!
+        this.musicComp = this.ctx.createDynamicsCompressor();
+        this.musicComp.threshold.value = -16;
+        this.musicComp.knee.value = 14;
+        this.musicComp.ratio.value = 4.2;
+        this.musicComp.attack.value = 0.008;
+        this.musicComp.release.value = 0.18;
+        this.musicComp.connect(this.master);
 
         this.musicGain = this.ctx.createGain();
-        this.musicGain.gain.value = this.musicVol;
-        this.musicGain.connect(this.master);
+        this.musicGain.gain.value = this.getEffectiveRealMusicGain();
+        this.musicGain.connect(this.musicComp);
+
+        // Independent Guide bus (L/R Tick + 3:2 Breathing) bypasses musicComp so cues stay razor-sharp
+        this.guideGain = this.ctx.createGain();
+        this.guideGain.gain.value = this.guideVol;
+        this.guideGain.connect(this.master);
 
         this.noiseBuf = createNoiseBuffer(this.ctx, 0.4);
       }
@@ -1225,6 +1334,10 @@
         this.ctx.resume().catch(() => {});
       }
       return this.ctx;
+    }
+
+    getEffectiveRealMusicGain() {
+      return Math.max(0.2, Math.min(3.6, (this.trackAutoGain || 1.0) * this.musicVol));
     }
 
     unlock() {
@@ -1266,7 +1379,7 @@
       src.loopStart = sStart;
       src.loopEnd = sEnd;
       src.playbackRate.setValueAtTime(this.getTrackPlaybackRate(), startTime);
-      this.musicGain.gain.setValueAtTime(this.musicVol, startTime);
+      this.musicGain.gain.setValueAtTime(this.getEffectiveRealMusicGain(), startTime);
       src.connect(this.musicGain);
       src.start(startTime, sStart);
       this.trackNode = src;
@@ -1274,11 +1387,12 @@
 
     setParams({
       bpm, style, guideTick, breath32,
-      audioSource, trackBuffer, trackOrigBpm, trackStartSec, trackEndSec, keepOrigSpeed, musicVol
+      audioSource, trackBuffer, trackOrigBpm, trackStartSec, trackEndSec, trackAutoGain, keepOrigSpeed, musicVol, guideVol
     }) {
       const prevSource = this.audioSource;
       const prevBuffer = this.trackBuffer;
       let rateDirty = false;
+      let volDirty = false;
 
       if (typeof bpm === 'number') {
         this.bpm = Math.max(140, Math.min(195, bpm));
@@ -1293,6 +1407,10 @@
         this.trackOrigBpm = Math.max(60, Math.min(240, trackOrigBpm));
         rateDirty = true;
       }
+      if (typeof trackAutoGain === 'number') {
+        this.trackAutoGain = Math.max(0.5, Math.min(3.0, trackAutoGain));
+        volDirty = true;
+      }
       if (typeof keepOrigSpeed === 'boolean') {
         this.keepOrigSpeed = keepOrigSpeed;
         rateDirty = true;
@@ -1300,10 +1418,19 @@
       if (typeof trackStartSec === 'number') this.trackStartSec = trackStartSec;
       if (typeof trackEndSec === 'number') this.trackEndSec = trackEndSec;
       if (typeof musicVol === 'number') {
-        this.musicVol = Math.max(0.15, Math.min(1.0, musicVol));
-        if (this.musicGain && this.ctx) {
-          this.musicGain.gain.setValueAtTime(this.musicVol, this.ctx.currentTime);
+        this.musicVol = Math.max(0.3, Math.min(1.5, musicVol));
+        volDirty = true;
+      }
+      if (typeof guideVol === 'number') {
+        this.guideVol = Math.max(0.3, Math.min(1.5, guideVol));
+        if (this.guideGain && this.ctx) {
+          this.guideGain.gain.setValueAtTime(this.guideVol, this.ctx.currentTime);
         }
+      }
+
+      if (volDirty && this.ctx) {
+        if (this.synthGain) this.synthGain.gain.setValueAtTime(this.musicVol, this.ctx.currentTime);
+        if (this.musicGain) this.musicGain.gain.setValueAtTime(this.getEffectiveRealMusicGain(), this.ctx.currentTime);
       }
 
       if (this.running && this.ctx) {
@@ -1325,6 +1452,8 @@
       this.running = true;
       this.stepIdx = 0;
       this.nextNoteTime = c.currentTime + 0.06;
+      if (this.synthGain) this.synthGain.gain.setValueAtTime(this.musicVol, this.nextNoteTime);
+      if (this.guideGain) this.guideGain.gain.setValueAtTime(this.guideVol, this.nextNoteTime);
       if (this.audioSource !== 'synth' && this.trackBuffer) {
         this.startTrackNodeAt(this.nextNoteTime);
       }
@@ -1344,9 +1473,9 @@
       const c = this.ensureCtx();
       if (!c) return;
       const now = c.currentTime + 0.01;
-      if (kind === 'beep') playCountdownBeepLive(c, this.master, now, false);
-      else if (kind === 'up') playTransitionChimeLive(c, this.master, now, true);
-      else if (kind === 'down') playTransitionChimeLive(c, this.master, now, false);
+      if (kind === 'beep') playCountdownBeepLive(c, this.guideGain || this.master, now, false);
+      else if (kind === 'up') playTransitionChimeLive(c, this.guideGain || this.master, now, true);
+      else if (kind === 'down') playTransitionChimeLive(c, this.guideGain || this.master, now, false);
     }
 
     scheduler() {
@@ -1358,14 +1487,14 @@
         const idx = this.stepIdx;
 
         if (this.audioSource === 'synth') {
-          scheduleFootstep(this.ctx, this.master, this.noiseBuf, t, idx, stepDur, this.style, this.guideTick, this.breath32);
+          scheduleFootstep(this.ctx, this.synthGain, this.guideGain, this.noiseBuf, t, idx, stepDur, this.style, this.guideTick, this.breath32);
         } else {
-          // Real audio track is playing on this.trackNode; layer crisp Tick & 3:2 Breathing in perfect sync!
+          // Real audio track is playing on this.trackNode; layer stereo L/R Tick & 3:2 Breathing in perfect sync!
           if (this.guideTick) {
-            playGuideClick(this.ctx, this.master, t, idx, false);
+            playGuideClick(this.ctx, this.guideGain, t, idx, false, 1.0);
           }
           if (this.breath32) {
-            scheduleBreath32(this.ctx, this.master, this.noiseBuf, t, idx, stepDur);
+            scheduleBreath32(this.ctx, this.guideGain, this.noiseBuf, t, idx, stepDur, 1.0);
           }
         }
 
@@ -1383,11 +1512,10 @@
     }
   }
 
-  // ---- Ultra-Fast Seamless Offline .WAV Renderer ----
-  // Renders a full 256-footstep (32-bar, ~90s @ 172 BPM) 4-section song cycle per unique BPM
-  // with circular overlap-add tail wrap, then tiles cleanly into 22,050Hz 16-bit Mono PCM WAV!
-  async function renderCyclePCM(bpm, style, guideTick, sampleRate) {
-    const cycleSteps = 256; // 32 full bars (Verse A -> Build B -> Chorus Drop C -> Bridge/Riser D)
+  // ---- Ultra-Fast Seamless Offline Stereo .WAV Renderer ----
+  // Renders a full 256-footstep (32-bar, ~90s @ 172 BPM) stereo 4-section song cycle per unique BPM!
+  async function renderCycleStereoPCM(bpm, style, guideTick, sampleRate, musicVol = 1.0, guideVol = 1.0) {
+    const cycleSteps = 256;
     const stepDur = 60 / bpm;
     const cycleDur = cycleSteps * stepDur;
     const tailSec = 0.85;
@@ -1397,39 +1525,46 @@
     const OfflineAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
     if (!OfflineAC) throw new Error('OfflineAudioContext not supported');
 
-    const off = new OfflineAC(1, totalSamples, sampleRate);
+    const off = new OfflineAC(2, totalSamples, sampleRate);
     const comp = off.createDynamicsCompressor();
-    comp.threshold.value = -9;
-    comp.ratio.value = 4;
+    comp.threshold.value = -7;
+    comp.ratio.value = 5;
     comp.connect(off.destination);
 
-    const master = off.createGain();
-    master.gain.value = 0.88;
-    master.connect(comp);
+    const synthBus = off.createGain();
+    synthBus.gain.value = 0.9 * musicVol;
+    synthBus.connect(comp);
+
+    const guideBus = off.createGain();
+    guideBus.gain.value = 0.94 * guideVol;
+    guideBus.connect(comp);
+
     const noiseBuf = createNoiseBuffer(off, 0.4);
 
     for (let s = 0; s < cycleSteps; s++) {
-      scheduleFootstep(off, master, noiseBuf, s * stepDur, s, stepDur, style, guideTick, false);
+      scheduleFootstep(off, synthBus, guideBus, noiseBuf, s * stepDur, s, stepDur, style, guideTick, false);
     }
 
     const rendered = await off.startRendering();
-    const raw = rendered.getChannelData(0);
+    const rawL = rendered.getChannelData(0);
+    const rawR = rendered.getChannelData(1);
 
-    // Circular overlap-add: wrap pad/reverb decay tail from Bar 31 back onto Bar 0 for 100% seamless loop!
-    const loopBuf = new Float32Array(cycleSamples);
+    const loopL = new Float32Array(cycleSamples);
+    const loopR = new Float32Array(cycleSamples);
     for (let i = 0; i < cycleSamples; i++) {
-      loopBuf[i] = raw[i];
+      loopL[i] = rawL[i];
+      loopR[i] = rawR[i];
     }
-    const extra = Math.min(raw.length - cycleSamples, cycleSamples);
+    const extra = Math.min(rawL.length - cycleSamples, cycleSamples);
     for (let i = 0; i < extra; i++) {
-      loopBuf[i] += raw[cycleSamples + i];
+      loopL[i] += rawL[cycleSamples + i];
+      loopR[i] += rawR[cycleSamples + i];
     }
-    return loopBuf;
+    return { L: loopL, R: loopR, length: cycleSamples };
   }
 
   // Render an exact 5-footstep (3 inhale + 2 exhale) seamless 3:2 breathing overlay buffer!
-  // Overlayed independently onto exported WAVs so 3:2 breathing NEVER drifts across 256-step musical loops.
-  async function renderBreath32CyclePCM(bpm, sampleRate) {
+  async function renderBreath32CyclePCM(bpm, sampleRate, guideVol = 1.0) {
     const cycleSteps = 5;
     const stepDur = 60 / bpm;
     const cycleDur = cycleSteps * stepDur;
@@ -1440,12 +1575,12 @@
     const OfflineAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
     const off = new OfflineAC(1, totalSamples, sampleRate);
     const master = off.createGain();
-    master.gain.value = 0.92;
+    master.gain.value = 0.95 * guideVol;
     master.connect(off.destination);
     const noiseBuf = createNoiseBuffer(off, 0.45);
 
-    scheduleBreath32(off, master, noiseBuf, 0, 0, stepDur);
-    scheduleBreath32(off, master, noiseBuf, 3 * stepDur, 3, stepDur);
+    scheduleBreath32(off, master, noiseBuf, 0, 0, stepDur, 1.0);
+    scheduleBreath32(off, master, noiseBuf, 3 * stepDur, 3, stepDur, 1.0);
 
     const rendered = await off.startRendering();
     const raw = rendered.getChannelData(0);
@@ -1456,38 +1591,52 @@
     return loopBuf;
   }
 
-  // Render an exact 8-footstep guide-tick overlay buffer (used when layering Tick onto real MP3/M4A exports)
-  async function renderTickCyclePCM(bpm, sampleRate) {
+  // Render an exact 8-footstep STEREO guide-tick overlay buffer (Left ear bright "喀!", Right ear deep "咚!")
+  async function renderTickCycleStereoPCM(bpm, sampleRate, guideVol = 1.0) {
     const cycleSteps = 8;
     const stepDur = 60 / bpm;
     const cycleDur = cycleSteps * stepDur;
-    const tailSec = 0.12;
+    const tailSec = 0.14;
     const cycleSamples = Math.round(cycleDur * sampleRate);
     const totalSamples = Math.ceil((cycleDur + tailSec) * sampleRate);
 
     const OfflineAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-    const off = new OfflineAC(1, totalSamples, sampleRate);
+    const off = new OfflineAC(2, totalSamples, sampleRate);
     const master = off.createGain();
-    master.gain.value = 0.95;
+    master.gain.value = 0.95 * guideVol;
     master.connect(off.destination);
 
     for (let s = 0; s < cycleSteps; s++) {
-      playGuideClick(off, master, s * stepDur, s, false);
+      playGuideClick(off, master, s * stepDur, s, false, 1.0);
     }
 
     const rendered = await off.startRendering();
-    const raw = rendered.getChannelData(0);
-    const loopBuf = new Float32Array(cycleSamples);
-    for (let i = 0; i < cycleSamples; i++) loopBuf[i] = raw[i];
-    const extra = Math.min(raw.length - cycleSamples, cycleSamples);
-    for (let i = 0; i < extra; i++) loopBuf[i] += raw[cycleSamples + i];
-    return loopBuf;
+    const rawL = rendered.getChannelData(0);
+    const rawR = rendered.getChannelData(1);
+    const loopL = new Float32Array(cycleSamples);
+    const loopR = new Float32Array(cycleSamples);
+    for (let i = 0; i < cycleSamples; i++) {
+      loopL[i] = rawL[i];
+      loopR[i] = rawR[i];
+    }
+    const extra = Math.min(rawL.length - cycleSamples, cycleSamples);
+    for (let i = 0; i < extra; i++) {
+      loopL[i] += rawL[cycleSamples + i];
+      loopR[i] += rawR[cycleSamples + i];
+    }
+    return { L: loopL, R: loopR, length: cycleSamples };
   }
 
-  // Ultra-fast linear-interpolated resampling of a real AudioBuffer at exact tempo ratio (zero OOM on iPhone!)
-  function mixResampledTrack(out, outOffset, segLen, monoSrc, srcSr, startSec, endSec, origBpm, targetBpm, outSr, gain, fadeSamples, fadeStart, fadeEnd, srcPhaseState) {
+  // Soft musical dynamic booster for real audio tracks (lifts quiet classical passages & protects peaks!)
+  function softBoost(x, gain) {
+    const v = x * gain;
+    return v / (1 + 0.42 * Math.abs(v));
+  }
+
+  // Ultra-fast linear-interpolated STEREO resampling of a real AudioBuffer at exact tempo ratio!
+  function mixResampledTrackStereo(outL, outR, outOffset, segLen, srcL, srcR, srcSr, startSec, endSec, origBpm, targetBpm, outSr, gain, fadeSamples, fadeStart, fadeEnd, srcPhaseState) {
     const startIdx = Math.max(0, Math.floor(startSec * srcSr));
-    const endIdx = Math.min(monoSrc.length - 2, Math.max(startIdx + srcSr, Math.floor(endSec * srcSr)));
+    const endIdx = Math.min(srcL.length - 2, Math.max(startIdx + srcSr, Math.floor(endSec * srcSr)));
     const span = Math.max(1, endIdx - startIdx);
     const rate = Math.max(0.65, Math.min(1.45, targetBpm / Math.max(60, origBpm)));
     const srcStep = rate * (srcSr / outSr);
@@ -1499,43 +1648,47 @@
       const absIdx = startIdx + pos;
       const i0 = Math.floor(absIdx);
       const frac = absIdx - i0;
-      let val = monoSrc[i0] * (1 - frac) + monoSrc[i0 + 1] * frac;
+      let valL = srcL[i0] * (1 - frac) + srcL[i0 + 1] * frac;
+      let valR = srcR[i0] * (1 - frac) + srcR[i0 + 1] * frac;
 
-      // Smooth 45ms loop-seam crossfade near the end of the track
       if (pos > span - loopXfade) {
         const w = (span - pos) / loopXfade;
         const wrapIdx = startIdx + (pos - (span - loopXfade));
         const wi0 = Math.floor(wrapIdx);
         const wfrac = wrapIdx - wi0;
-        const wrapVal = monoSrc[wi0] * (1 - wfrac) + monoSrc[wi0 + 1] * wfrac;
-        val = val * w + wrapVal * (1 - w);
+        valL = valL * w + (srcL[wi0] * (1 - wfrac) + srcL[wi0 + 1] * wfrac) * (1 - w);
+        valR = valR * w + (srcR[wi0] * (1 - wfrac) + srcR[wi0 + 1] * wfrac) * (1 - w);
       }
 
-      val *= gain;
-      if (fadeStart && j < fadeSamples) val *= j / fadeSamples;
-      if (fadeEnd && j >= segLen - fadeSamples) val *= (segLen - j) / fadeSamples;
-      out[outOffset + j] += val;
+      let env = 1.0;
+      if (fadeStart && j < fadeSamples) env *= j / fadeSamples;
+      if (fadeEnd && j >= segLen - fadeSamples) env *= (segLen - j) / fadeSamples;
+
+      outL[outOffset + j] += softBoost(valL, gain) * env;
+      outR[outOffset + j] += softBoost(valR, gain) * env;
       pos += srcStep;
     }
     if (srcPhaseState) srcPhaseState.pos = pos % span;
   }
 
-  // Mix a crisp sine chime directly into Float32 PCM buffer (for workout segment transitions)
-  function mixBeepIntoPCM(buf, sampleRate, startSec, freq, durSec, amp) {
+  // Mix a crisp sine chime directly into Stereo Float32 PCM buffers (for workout segment transitions)
+  function mixBeepIntoStereoPCM(bufL, bufR, sampleRate, startSec, freq, durSec, amp) {
     const startIdx = Math.floor(startSec * sampleRate);
     const count = Math.floor(durSec * sampleRate);
     for (let i = 0; i < count; i++) {
       const idx = startIdx + i;
-      if (idx < 0 || idx >= buf.length) continue;
+      if (idx < 0 || idx >= bufL.length) continue;
       const t = i / sampleRate;
       const env = Math.min(1, t / 0.008) * Math.exp(-t * (5.5 / durSec));
-      buf[idx] += Math.sin(2 * Math.PI * freq * t) * amp * env;
+      const v = Math.sin(2 * Math.PI * freq * t) * amp * env;
+      bufL[idx] += v;
+      bufR[idx] += v;
     }
   }
 
-  function encodeWav16Mono(floatSamples, sampleRate) {
-    const numSamples = floatSamples.length;
-    const dataBytes = numSamples * 2;
+  function encodeWav16Stereo(leftSamples, rightSamples, sampleRate) {
+    const numSamples = leftSamples.length;
+    const dataBytes = numSamples * 4; // 2 channels * 2 bytes/sample
     const buffer = new ArrayBuffer(44 + dataBytes);
     const view = new DataView(buffer);
 
@@ -1548,94 +1701,110 @@
     writeStr(8, 'WAVE');
     writeStr(12, 'fmt ');
     view.setUint32(16, 16, true);
-    view.setUint16(20, 1, true);
-    view.setUint16(22, 1, true);
+    view.setUint16(20, 1, true);             // PCM
+    view.setUint16(22, 2, true);             // Stereo (2 channels!)
     view.setUint32(24, sampleRate, true);
-    view.setUint32(28, sampleRate * 2, true);
-    view.setUint16(32, 2, true);
-    view.setUint16(34, 16, true);
+    view.setUint32(28, sampleRate * 4, true); // Byte rate
+    view.setUint16(32, 4, true);             // Block align
+    view.setUint16(34, 16, true);            // 16-bit
     writeStr(36, 'data');
     view.setUint32(40, dataBytes, true);
 
     let offset = 44;
     for (let i = 0; i < numSamples; i++) {
-      const s = Math.tanh(floatSamples[i] * 1.02);
-      view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
-      offset += 2;
+      const sL = Math.tanh(leftSamples[i] * 1.04);
+      const sR = Math.tanh(rightSamples[i] * 1.04);
+      view.setInt16(offset, sL < 0 ? sL * 0x8000 : sL * 0x7FFF, true);
+      view.setInt16(offset + 2, sR < 0 ? sR * 0x8000 : sR * 0x7FFF, true);
+      offset += 4;
     }
     return new Blob([buffer], { type: 'audio/wav' });
   }
 
-  // Export Steady BPM Seamless Loop WAV (supports both Synth AND Real Audio Tracks / Custom MP3)
+  // Export Steady BPM Seamless Stereo Loop WAV (preserves stereo music & L/R ear footstep Tick!)
   async function exportSteadyWav({
     bpm, minutes, style, guideTick, breath32 = false,
-    audioSource = 'synth', trackBuffer = null, trackOrigBpm = 170, trackStartSec = 0, trackEndSec = 0, keepOrigSpeed = false, musicVol = 0.78,
+    audioSource = 'synth', trackBuffer = null, trackOrigBpm = 170, trackStartSec = 0, trackEndSec = 0, trackAutoGain = 1.0, keepOrigSpeed = false, musicVol = 1.0, guideVol = 1.0,
     onProgress
   }) {
     const sampleRate = 22050;
 
     if (audioSource !== 'synth' && trackBuffer) {
-      if (onProgress) onProgress('正在對拍重取樣真實音樂…');
-      const monoSrc = getMonoSamples(trackBuffer);
+      if (onProgress) onProgress('正在對拍重取樣立體聲真實音樂…');
+      const srcL = trackBuffer.getChannelData(0);
+      const srcR = trackBuffer.numberOfChannels > 1 ? trackBuffer.getChannelData(1) : srcL;
       const sStart = Math.max(0, trackStartSec || 0);
       const sEnd = Math.max(sStart + 1, trackEndSec || trackBuffer.duration);
       const effOrigBpm = keepOrigSpeed ? bpm : trackOrigBpm;
       const rate = keepOrigSpeed ? 1.0 : Math.max(0.65, Math.min(1.45, bpm / Math.max(60, trackOrigBpm)));
       const oneLoopSec = (sEnd - sStart) / rate;
-      // If user chose 1.5 min ("單次完整循環"), export exact 1 full track loop so looping is clean; otherwise exact requested minutes
       const durSec = minutes <= 1.6 ? oneLoopSec : minutes * 60;
       const totalSamples = Math.max(sampleRate, Math.round(durSec * sampleRate));
-      const out = new Float32Array(totalSamples);
+      const outL = new Float32Array(totalSamples);
+      const outR = new Float32Array(totalSamples);
+      const effGain = Math.max(0.25, Math.min(3.8, (trackAutoGain || 1.0) * musicVol * 1.12));
 
-      mixResampledTrack(out, 0, totalSamples, monoSrc, trackBuffer.sampleRate, sStart, sEnd, effOrigBpm, bpm, sampleRate, musicVol, Math.floor(0.02 * sampleRate), true, true, { pos: 0 });
+      mixResampledTrackStereo(outL, outR, 0, totalSamples, srcL, srcR, trackBuffer.sampleRate, sStart, sEnd, effOrigBpm, bpm, sampleRate, effGain, Math.floor(0.02 * sampleRate), true, true, { pos: 0 });
 
       if (guideTick) {
-        if (onProgress) onProgress('正在疊加精準步頻導引音（Tick）…');
-        const tickCycle = await renderTickCyclePCM(bpm, sampleRate);
+        if (onProgress) onProgress('正在疊加左右耳立體聲步頻導引音…');
+        const tickCycle = await renderTickCycleStereoPCM(bpm, sampleRate, guideVol);
         const tLen = tickCycle.length;
-        for (let i = 0; i < totalSamples; i++) out[i] += tickCycle[i % tLen];
+        for (let i = 0; i < totalSamples; i++) {
+          const ti = i % tLen;
+          outL[i] += tickCycle.L[ti];
+          outR[i] += tickCycle.R[ti];
+        }
       }
       if (breath32) {
         if (onProgress) onProgress('正在疊加 3:2 節律呼吸提示…');
-        const breathCycle = await renderBreath32CyclePCM(bpm, sampleRate);
+        const breathCycle = await renderBreath32CyclePCM(bpm, sampleRate, guideVol);
         const bLen = breathCycle.length;
-        for (let i = 0; i < totalSamples; i++) out[i] += breathCycle[i % bLen];
+        for (let i = 0; i < totalSamples; i++) {
+          const bv = breathCycle[i % bLen];
+          outL[i] += bv;
+          outR[i] += bv;
+        }
       }
 
-      if (onProgress) onProgress(`正在打包 ${Math.round(totalSamples / sampleRate)} 秒 WAV…`);
-      const blob = encodeWav16Mono(out, sampleRate);
+      if (onProgress) onProgress(`正在打包 ${Math.round(totalSamples / sampleRate)} 秒立體聲 WAV…`);
+      const blob = encodeWav16Stereo(outL, outR, sampleRate);
       return { blob, durationSec: totalSamples / sampleRate };
     }
 
-    // Default Synth export
-    if (onProgress) onProgress('正在合成 32 小節完整四段式母帶（約 90 秒不重複）…');
-    const cycle = await renderCyclePCM(bpm, style, guideTick, sampleRate);
-    const breathCycle = breath32 ? await renderBreath32CyclePCM(bpm, sampleRate) : null;
+    // Default Synth Stereo export
+    if (onProgress) onProgress('正在合成 32 小節立體聲四段式母帶…');
+    const cycle = await renderCycleStereoPCM(bpm, style, guideTick, sampleRate, musicVol, guideVol);
+    const breathCycle = breath32 ? await renderBreath32CyclePCM(bpm, sampleRate, guideVol) : null;
 
     const targetSamples = minutes * 60 * sampleRate;
     const repeats = Math.max(1, Math.round(targetSamples / cycle.length));
     const totalSamples = repeats * cycle.length;
 
-    if (onProgress) onProgress(`正在封裝 ${Math.round(totalSamples / sampleRate)} 秒無縫 WAV…`);
-    const out = new Float32Array(totalSamples);
+    if (onProgress) onProgress(`正在封裝 ${Math.round(totalSamples / sampleRate)} 秒立體聲無縫 WAV…`);
+    const outL = new Float32Array(totalSamples);
+    const outR = new Float32Array(totalSamples);
     for (let r = 0; r < repeats; r++) {
-      out.set(cycle, r * cycle.length);
+      outL.set(cycle.L, r * cycle.length);
+      outR.set(cycle.R, r * cycle.length);
     }
     if (breathCycle) {
       const bLen = breathCycle.length;
       for (let i = 0; i < totalSamples; i++) {
-        out[i] += breathCycle[i % bLen];
+        const bv = breathCycle[i % bLen];
+        outL[i] += bv;
+        outR[i] += bv;
       }
     }
 
-    const blob = encodeWav16Mono(out, sampleRate);
+    const blob = encodeWav16Stereo(outL, outR, sampleRate);
     return { blob, durationSec: totalSamples / sampleRate };
   }
 
-  // Export Multi-Segment 170->180 Workout WAV (supports both Synth AND Real Audio Tracks / Custom MP3!)
+  // Export Multi-Segment 170->180 Workout Stereo WAV (supports Synth & Real Audio Tracks / Custom MP3!)
   async function exportWorkoutWav({
     segments, style, guideTick, breath32 = false,
-    audioSource = 'synth', trackBuffer = null, trackOrigBpm = 170, trackStartSec = 0, trackEndSec = 0, keepOrigSpeed = false, musicVol = 0.78,
+    audioSource = 'synth', trackBuffer = null, trackOrigBpm = 170, trackStartSec = 0, trackEndSec = 0, trackAutoGain = 1.0, keepOrigSpeed = false, musicVol = 1.0, guideVol = 1.0,
     onProgress
   }) {
     const sampleRate = 22050;
@@ -1644,19 +1813,21 @@
     const tickMap = new Map();
     const breathMap = new Map();
     const isRealAudio = (audioSource !== 'synth' && !!trackBuffer);
-    const monoSrc = isRealAudio ? getMonoSamples(trackBuffer) : null;
+    const srcL = isRealAudio ? trackBuffer.getChannelData(0) : null;
+    const srcR = isRealAudio ? (trackBuffer.numberOfChannels > 1 ? trackBuffer.getChannelData(1) : srcL) : null;
+    const effGain = Math.max(0.25, Math.min(3.8, (trackAutoGain || 1.0) * musicVol * 1.12));
 
     for (let i = 0; i < uniqueBpms.length; i++) {
       const b = uniqueBpms[i];
       if (!isRealAudio) {
-        if (onProgress) onProgress(`正在合成 ${b} BPM 32 小節完整樂段 (${i + 1}/${uniqueBpms.length})…`);
-        cycleMap.set(b, await renderCyclePCM(b, style, guideTick, sampleRate));
+        if (onProgress) onProgress(`正在合成 ${b} BPM 立體聲樂段 (${i + 1}/${uniqueBpms.length})…`);
+        cycleMap.set(b, await renderCycleStereoPCM(b, style, guideTick, sampleRate, musicVol, guideVol));
       } else if (guideTick) {
-        if (onProgress) onProgress(`正在產生 ${b} BPM 步頻導引音 (${i + 1}/${uniqueBpms.length})…`);
-        tickMap.set(b, await renderTickCyclePCM(b, sampleRate));
+        if (onProgress) onProgress(`正在產生 ${b} BPM 左右耳步頻導引音 (${i + 1}/${uniqueBpms.length})…`);
+        tickMap.set(b, await renderTickCycleStereoPCM(b, sampleRate, guideVol));
       }
       if (breath32) {
-        breathMap.set(b, await renderBreath32CyclePCM(b, sampleRate));
+        breathMap.set(b, await renderBreath32CyclePCM(b, sampleRate, guideVol));
       }
     }
 
@@ -1667,8 +1838,9 @@
       return len;
     });
 
-    if (onProgress) onProgress(isRealAudio ? '正在依課表變速拼接真實音樂並加入提示音…' : '正在拼接課表並加入換段提示音…');
-    const out = new Float32Array(totalSamples);
+    if (onProgress) onProgress(isRealAudio ? '正在依課表變速拼接立體聲音樂並加入提示音…' : '正在拼接課表並加入換段提示音…');
+    const outL = new Float32Array(totalSamples);
+    const outR = new Float32Array(totalSamples);
     let cursor = 0;
     const phaseState = { pos: 0 };
 
@@ -1682,47 +1854,62 @@
         const sStart = Math.max(0, trackStartSec || 0);
         const sEnd = Math.max(sStart + 1, trackEndSec || trackBuffer.duration);
         const effOrigBpm = keepOrigSpeed ? seg.bpm : trackOrigBpm;
-        mixResampledTrack(out, cursor, segLen, monoSrc, trackBuffer.sampleRate, sStart, sEnd, effOrigBpm, seg.bpm, sampleRate, musicVol, fadeSamples, i > 0, i < segments.length - 1, phaseState);
+        mixResampledTrackStereo(outL, outR, cursor, segLen, srcL, srcR, trackBuffer.sampleRate, sStart, sEnd, effOrigBpm, seg.bpm, sampleRate, effGain, fadeSamples, i > 0, i < segments.length - 1, phaseState);
         const tCycle = guideTick ? tickMap.get(seg.bpm) : null;
         if (tCycle) {
           const tLen = tCycle.length;
-          for (let j = 0; j < segLen; j++) out[cursor + j] += tCycle[j % tLen];
+          for (let j = 0; j < segLen; j++) {
+            const ti = j % tLen;
+            outL[cursor + j] += tCycle.L[ti];
+            outR[cursor + j] += tCycle.R[ti];
+          }
         }
         if (bCycle) {
           const bLen = bCycle.length;
-          for (let j = 0; j < segLen; j++) out[cursor + j] += bCycle[j % bLen];
+          for (let j = 0; j < segLen; j++) {
+            const bv = bCycle[j % bLen];
+            outL[cursor + j] += bv;
+            outR[cursor + j] += bv;
+          }
         }
       } else {
         const cycle = cycleMap.get(seg.bpm);
+        const cLen = cycle.length;
         for (let j = 0; j < segLen; j++) {
-          let sample = cycle[j % cycle.length];
-          if (bCycle) sample += bCycle[j % bCycle.length];
-          if (i > 0 && j < fadeSamples) sample *= j / fadeSamples;
-          if (i < segments.length - 1 && j >= segLen - fadeSamples) {
-            sample *= (segLen - j) / fadeSamples;
+          const ci = j % cLen;
+          let sL = cycle.L[ci];
+          let sR = cycle.R[ci];
+          if (bCycle) {
+            const bv = bCycle[j % bCycle.length];
+            sL += bv;
+            sR += bv;
           }
-          out[cursor + j] += sample;
+          let env = 1.0;
+          if (i > 0 && j < fadeSamples) env *= j / fadeSamples;
+          if (i < segments.length - 1 && j >= segLen - fadeSamples) env *= (segLen - j) / fadeSamples;
+          outL[cursor + j] += sL * env;
+          outR[cursor + j] += sR * env;
         }
       }
 
       if (i < segments.length - 1) {
         const nextBpm = segments[i + 1].bpm;
         const endSec = (cursor + segLen) / sampleRate;
-        mixBeepIntoPCM(out, sampleRate, endSec - 3.0, 660, 0.14, 0.35);
-        mixBeepIntoPCM(out, sampleRate, endSec - 2.0, 660, 0.14, 0.35);
-        mixBeepIntoPCM(out, sampleRate, endSec - 1.0, 880, 0.16, 0.40);
+        mixBeepIntoStereoPCM(outL, outR, sampleRate, endSec - 3.0, 660, 0.14, 0.35);
+        mixBeepIntoStereoPCM(outL, outR, sampleRate, endSec - 2.0, 660, 0.14, 0.35);
+        mixBeepIntoStereoPCM(outL, outR, sampleRate, endSec - 1.0, 880, 0.16, 0.40);
         const isUp = nextBpm >= seg.bpm;
         const chimeNotes = isUp ? [72, 76, 79, 84] : [79, 76, 72];
         chimeNotes.forEach((m, k) => {
-          mixBeepIntoPCM(out, sampleRate, endSec + k * 0.065, midi(m), 0.25, 0.32);
+          mixBeepIntoStereoPCM(outL, outR, sampleRate, endSec + k * 0.065, midi(m), 0.25, 0.32);
         });
       }
 
       cursor += segLen;
     }
 
-    if (onProgress) onProgress('正在打包 .WAV 音檔…');
-    const blob = encodeWav16Mono(out, sampleRate);
+    if (onProgress) onProgress('正在打包立體聲 .WAV 音檔…');
+    const blob = encodeWav16Stereo(outL, outR, sampleRate);
     return { blob, durationSec: totalSamples / sampleRate };
   }
 

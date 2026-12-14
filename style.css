@@ -843,6 +843,22 @@ html, body {
   color: var(--mint);
 }
 
+.vol-head-gap {
+  margin-top: 6px;
+}
+
+.auto-gain-badge {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.64rem;
+  font-weight: 800;
+  background: rgba(52, 211, 153, 0.16);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  color: #6ee7b7;
+}
+
 .track-group-title {
   font-size: 0.72rem;
   font-weight: 800;
